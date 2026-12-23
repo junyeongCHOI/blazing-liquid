@@ -1,6 +1,8 @@
 //! The standard filters.
 use crate::num::{self, Num, Op, to_num};
-use crate::render::{Render, at, equal, find, find_any, identical, range_len, size, text, to_integer, write_text};
+use crate::render::{
+    Render, at, equal, exhausted, find, find_any, identical, range_len, size, text, to_integer, write_text,
+};
 use crate::value::{Arena, List, Value, put, same};
 use crate::{Error, Res, cat, date::Time, fail, is_space, is_strippable};
 use alloc::vec::Vec;
@@ -190,7 +192,8 @@ pub(crate) fn last(v: Value) -> Value {
 }
 
 /// The elements array filters work on: arrays are flattened, scalars wrapped.
-fn items<'a>(v: Value<'a>, a: &'a Arena) -> Res<&'a [Value<'a>]> {
+fn items<'a>(v: Value<'a>, r: &Render<'a>) -> Res<&'a [Value<'a>]> {
+    let a = r.arena;
     Ok(match if let Some(s) = v.elements() { Value::array(s) } else { v } {
         Value::Nil | Value::Undefined => &[],
         Value::Array(s) if !s.iter().any(|v| matches!(v, Value::Array(_) | Value::Host(true, ..))) => s.get(),
@@ -204,13 +207,16 @@ fn items<'a>(v: Value<'a>, a: &'a Arena) -> Res<&'a [Value<'a>]> {
             flatten(&s, &mut out);
             out.done()
         }
-        Value::Range(r) => {
-            let n = range_len(r);
+        Value::Range(ends) => {
+            let n = range_len(ends);
             if n > 1 << 24 {
                 return fail("range is too large");
             }
+            if n as usize > r.room {
+                return exhausted();
+            }
             let out = a.fill(n as usize, Value::Nil);
-            out.iter_mut().zip(r[0]..).for_each(|(o, i)| *o = Value::Int(i));
+            out.iter_mut().zip(ends[0]..).for_each(|(o, i)| *o = Value::Int(i));
             out
         }
         Value::Drop(d) if let Some(s) = d.items(a) => s,
@@ -219,11 +225,13 @@ fn items<'a>(v: Value<'a>, a: &'a Arena) -> Res<&'a [Value<'a>]> {
 }
 
 /// Ruby's `item[key]`; `None` if the item has no such method.
-fn prop<'a>(item: Value<'a>, key: Value<'a>, hint: &AtomicU32, r: &Render<'a>) -> Res<Option<Value<'a>>> {
+fn prop<'a>(item: Value<'a>, key: Value<'a>, hint: Option<&AtomicU32>, r: &Render<'a>) -> Res<Option<Value<'a>>> {
     let a = r.arena;
     Ok(Some(match (item, key) {
-        (Value::Object(o), Value::Str(k)) => find(o.get(), k.get(), hint).unwrap_or(Value::Nil),
-        (Value::Host(false, id, host), key) => host.get(id, key, Some(hint)),
+        (Value::Object(o), Value::Str(k)) => {
+            find(o.get(), k.get(), hint.unwrap_or(&AtomicU32::new(0))).unwrap_or(Value::Nil)
+        }
+        (Value::Host(false, id, host), key) => host.get(id, key, hint),
         (Value::Scope(level), key) => r.named(level as usize, key),
         (Value::Object(o), key) => find_any(&o, key).unwrap_or(Value::Nil),
         (Value::Drop(d), key) => d.get(key, a)?,
@@ -303,24 +311,30 @@ fn order(a: Value, b: Value) -> Option<Ordering> {
 }
 
 /// Keeps the first of each group of equal keys.
-fn uniq<'a>(pairs: &[(Value<'a>, Value<'a>)], out: &mut List<Value<'a>>, a: &Arena) {
-    fn hash(v: Value) -> u64 {
+fn uniq<'a>(pairs: &[(Value<'a>, Value<'a>)], out: &mut List<Value<'a>>, now: i64, a: &Arena) {
+    /// Whatever is `identical` has the same hash. Containers look at their direct members only,
+    /// because `inner` ones may still be with the host.
+    fn hash(v: Value, seed: u64, inner: bool) -> u64 {
+        let of = |v: Value| hash(v, seed, true);
         let n = match v {
-            Value::Int(i) => i as u64,
-            Value::Float(f) => (f + 0.0).to_bits(),
-            Value::Str(s) | Value::Big(s) => {
-                s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, c| (h ^ c as u64).wrapping_mul(0x100_0000_01b3))
-            }
-            Value::Array(s) => s.len() as u64,
-            Value::Object(s) => s.len() as u64,
-            _ => 0,
+            Value::Bool(b) => b as u64,
+            // Members compare by value, 1 like 1.0. Integers beyond 64 bits may equal a float.
+            Value::Int(i) if (i as f64).abs() < 9e18 => (i as f64).to_bits(),
+            Value::Float(f) if f.abs() < 9e18 => (f + 0.0).to_bits(),
+            Value::Str(s) => s.bytes().fold(seed, |h, c| (h ^ c as u64).wrapping_mul(0x100_0000_01b3)),
+            Value::Array(s) if !inner => s.iter().fold(1, |h, v| (h ^ of(*v)).wrapping_mul(0x100_0000_01b3)),
+            // In any order.
+            Value::Object(s) if !inner => s.iter().fold(2, |h: u64, p| h.wrapping_add(of(p[0]) ^ of(p[1]) << 7)),
+            _ => 3,
         };
         n.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32
     }
+    // Different each time, so that nobody can prepare strings with equal hashes.
+    let seed = (pairs.as_ptr() as u64 ^ now as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let mask = (pairs.len() * 2).next_power_of_two() - 1;
     let table = a.fill(mask + 1, u32::MAX);
     'next: for (n, (key, v)) in pairs.iter().enumerate() {
-        let mut i = hash(*key) as usize & mask;
+        let mut i = hash(*key, seed, false) as usize & mask;
         while table[i] != u32::MAX {
             if identical(pairs[table[i] as usize].0, *key) {
                 continue 'next;
@@ -435,19 +449,23 @@ fn cut(s: &str, pairs: &[(&str, &str)], out: &mut Vec<u8>) {
     }
     out.extend_from_slice(&s.as_bytes()[from..]);
 }
-/// Ruby's `gsub`/`sub` with a string pattern, including `\0`-style references.
-fn replace(s: &str, pat: &str, with: &str, count: usize, out: &mut Vec<u8>) -> Res<()> {
+/// Ruby's `gsub`/`sub` with a string pattern, including `\0`-style references. Stops when `out`
+/// has more than `max` bytes.
+fn replace(s: &str, pat: &str, with: &str, count: usize, max: usize, out: &mut Vec<u8>) -> Res<()> {
     let (b, w, mut from) = (s.as_bytes(), with.as_bytes(), 0);
     let plain = !with.contains('\\');
     for (i, _) in s.match_indices(pat).take(count) {
         out.extend_from_slice(&b[from..i]);
         from = i + pat.len();
+        if out.len() > max {
+            return exhausted();
+        }
         if plain {
             out.extend_from_slice(w);
             continue;
         }
         let mut k = 0;
-        while k < w.len() {
+        while k < w.len() && out.len() <= max {
             let next = if w[k] == b'\\' { w.get(k + 1) } else { None };
             k += 2;
             match next {
@@ -558,13 +576,14 @@ impl<'a> Render<'a> {
         id: Id,
         v: Value<'a>,
         args: &[Value<'a>],
+        hint: Option<&AtomicU32>,
         last: bool,
         out: &mut Vec<u8>,
     ) -> Res<Value<'a>> {
         let a = self.arena;
         let arg = |i: usize| args.get(i).copied().unwrap_or(Value::Nil);
         let (x, y) = (arg(0), arg(1));
-        let hint = &AtomicU32::new(0);
+        let max = out.len().saturating_add(self.room);
         let input = || text(v, a);
         match id {
             // ---- numbers ----
@@ -607,13 +626,13 @@ impl<'a> Render<'a> {
                 return n.round(places).and_then(|n| n.floor(false)).map_or_else(domain, |n| Ok(n.value(a)));
             }
             Sum => {
-                let mut s = items(v, a)?;
+                let mut s = items(v, self)?;
                 if !x.is_nil() {
                     let mut out = List::new(a, s.len());
                     for v in s {
                         out.push(prop(*v, x, hint, self)?.unwrap_or(Value::Int(0)));
                     }
-                    s = items(Value::array(out.done()), a)?;
+                    s = items(Value::array(out.done()), self)?;
                 }
                 let (mut n, mut total) = (0i64, None);
                 for v in s {
@@ -644,7 +663,7 @@ impl<'a> Render<'a> {
             }
             Date => {
                 let format = text(x, a);
-                return Ok(match to_date(v, self.opts.now, self.opts.utc_offset) {
+                return Ok(match to_date(v, self.opts.now, self.opts.utc_offset.clamp(-86_399, 86_399)) {
                     Some(t) if !format.is_empty() => {
                         t.format(format, out);
                         Value::Undefined
@@ -656,24 +675,27 @@ impl<'a> Render<'a> {
             // ---- arrays ----
             Join => {
                 let glue = if args.is_empty() { " " } else { text(x, a) };
-                for (i, v) in items(v, a)?.iter().enumerate() {
+                for (i, v) in items(v, self)?.iter().enumerate() {
                     if i > 0 {
                         put(out, glue.as_bytes());
                     }
                     write_text(*v, a, out);
+                    if out.len() > max {
+                        return exhausted();
+                    }
                 }
             }
             Concat => {
                 let Some(x) = x.elements() else { return fail("concat filter requires an array argument") };
-                return Ok(Value::array(a.concat(items(v, a)?, x)));
+                return Ok(Value::array(a.concat(items(v, self)?, x)));
             }
             Reverse => {
-                let s = a.slice(items(v, a)?);
+                let s = a.slice(items(v, self)?);
                 s.reverse();
                 return Ok(Value::array(s));
             }
             Map => {
-                let s = items(v, a)?;
+                let s = items(v, self)?;
                 if matches!(x, Value::Str(s) if s.get() == "to_liquid") {
                     return Ok(Value::array(s));
                 }
@@ -684,7 +706,7 @@ impl<'a> Render<'a> {
                 return Ok(Value::array(mapped));
             }
             Sort | SortNatural => {
-                let s = items(v, a)?;
+                let s = items(v, self)?;
                 let out = a.slice(s);
                 let mark = a.mark();
                 let mut pairs = List::new(a, s.len());
@@ -728,7 +750,7 @@ impl<'a> Render<'a> {
                 return Ok(Value::array(out));
             }
             Uniq => {
-                let s = items(v, a)?;
+                let s = items(v, self)?;
                 let mut out = List::new(a, s.len());
                 let mark = a.mark();
                 let mut pairs = List::new(a, s.len());
@@ -737,13 +759,13 @@ impl<'a> Render<'a> {
                     let Some(key) = key else { return Ok(Value::Nil) };
                     pairs.push((key.prim(a).plain(), *v));
                 }
-                uniq(&pairs, &mut out, a);
+                uniq(&pairs, &mut out, self.opts.now, a);
                 // SAFETY: only `out`, which is older and large enough, is still needed.
                 unsafe { a.rewind(mark) };
                 return Ok(Value::array(out.done()));
             }
             Where | Reject | Has | Find | FindIndex | Compact => {
-                let s = items(v, a)?;
+                let s = items(v, self)?;
                 let mut kept = List::new(a, if matches!(id, Where | Reject | Compact) { s.len() } else { 0 });
                 for (i, v) in s.iter().enumerate() {
                     let key = if id == Compact && x.is_nil() { Some(*v) } else { prop(*v, x, hint, self)? };
@@ -827,8 +849,8 @@ impl<'a> Render<'a> {
             }
             StripNewlines => breaks(input(), "", out),
             NewlineToBr => breaks(input(), "<br />\n", out),
-            Replace | Remove => replace(input(), text(x, a), text(y, a), usize::MAX, out)?,
-            ReplaceFirst | RemoveFirst => replace(input(), text(x, a), text(y, a), 1, out)?,
+            Replace | Remove => replace(input(), text(x, a), text(y, a), usize::MAX, max, out)?,
+            ReplaceFirst | RemoveFirst => replace(input(), text(x, a), text(y, a), 1, max, out)?,
             ReplaceLast | RemoveLast => {
                 let (s, pat) = (input(), text(x, a));
                 let Some(i) = s.rfind(pat) else { return Ok(Value::str(s)) };

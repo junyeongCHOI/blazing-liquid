@@ -210,6 +210,80 @@ func TestConcurrentAndDeep(t *testing.T) {
 	wg.Wait()
 }
 
+func TestKeysOfAllTypes(t *testing.T) {
+	m := map[any]any{true: 0, 1.5: 0, uint64(math.MaxUint64): 0}
+	for i := range 40 {
+		m[i], m[fmt.Sprint("k", i)] = i, i
+	}
+	want := render(t, "{{ m }}", map[string]any{"m": m}, nil)
+	for range 500 {
+		expect(t, render(t, "{{ m }}", map[string]any{"m": m}, nil), want)
+	}
+}
+
+// changing calls f when it is converted.
+type changing struct{ f func() }
+
+func (c changing) Liquid() any { c.f(); return 1 }
+
+func TestDataThatChangesWhileRendering(t *testing.T) {
+	for range 20 {
+		grow, shrink := map[string]any{}, map[string]any{}
+		grow["a"] = changing{func() {
+			for i := range 3000 {
+				grow[fmt.Sprint("new", i)] = strings.Repeat("x", 50)
+			}
+		}}
+		shrink["a"] = changing{func() { clear(shrink) }}
+		shrink["b"], shrink["c"] = 2, 3
+		typed := map[int]changing{}
+		typed[1] = changing{func() {
+			for i := range 3000 {
+				typed[i+2] = changing{func() {}}
+			}
+		}}
+		list := []any{nil, 2, 3}
+		list[0] = changing{func() { list = list[:1] }}
+		for _, v := range []any{grow, shrink, typed, &list} {
+			render(t, "{{ v }}", map[string]any{"v": v}, nil)
+		}
+	}
+	expect(t, render(t, "ok", nil, nil), "ok")
+}
+
+func TestMemoryIsReturned(t *testing.T) {
+	big := map[string]any{"s": strings.Repeat("x", 100_000)}
+	for i := range 100 {
+		big[fmt.Sprint("k", i)] = i
+	}
+	s := acquire()
+	defer s.release()
+	tpl, _ := Parse("{% for i in (1..1000) %}{% if m.s == '' %}{% endif %}{% endfor %}{{ m.s | size }}{{ m.k7 }}{{ m.k7 }}", nil)
+	out, err := s.render(tpl, map[string]any{"m": big}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, string(out), "10000077")
+	loop, _ := Parse("{% for i in (1..100) %}{{ m.s }}{% endfor %}", nil)
+	if out, err := loop.Render(map[string]any{"m": big}, nil); err != nil || len(out) != 10_000_000 {
+		t.Error(len(out), err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, s := range idle {
+		if n := s.memory().len; n > 1<<19 {
+			t.Error("kept", n)
+		}
+	}
+}
+
+func TestAssignDoesNotLoad(t *testing.T) {
+	a := map[string]any{"name": "n"}
+	a["self"] = a
+	o := &Options{Limits: Limits{AssignScore: 100}}
+	expect(t, render(t, "{% assign p = a %}{{ p.name }}", map[string]any{"a": a}, o), "n")
+}
+
 func BenchmarkSpec(b *testing.B) {
 	var cases []testCase
 	load(b, os.Getenv("LIQUID_CASES"), &cases)

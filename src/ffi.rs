@@ -44,7 +44,8 @@ impl Ctx {
 mod native {
     //! Calls into Go are expensive, so containers cross the border once, one level at a time.
     use super::*;
-    use core::cell::RefCell;
+    use alloc::collections::BTreeMap;
+    use core::{cell::RefCell, cmp::Ordering};
 
     /// Asks host `user` for the property `key[..len]` of container `id`, or with a null `key` for
     /// the whole container. The answer goes to `out`. Returns 0 if it is the property; 1 if it is
@@ -57,6 +58,26 @@ mod native {
         pub user: usize,
         /// Containers seen so far, by number, and whether they are sorted.
         pub seen: RefCell<Vec<(Value<'static>, bool)>>,
+        /// Single properties, by container. Asking again would make another copy.
+        pub single: RefCell<BTreeMap<u32, BTreeMap<Box<str>, Value<'static>>>>,
+    }
+    /// An order for map keys of all types.
+    fn order(a: Value, b: Value) -> Ordering {
+        let kind = |v| match v {
+            Value::Bool(_) => 0,
+            Value::Int(_) => 1,
+            Value::Big(_) => 2,
+            Value::Float(_) => 3,
+            Value::Str(_) => 4,
+            _ => 5,
+        };
+        match (a, b) {
+            (Value::Bool(a), Value::Bool(b)) => a.cmp(&b),
+            (Value::Int(a), Value::Int(b)) => a.cmp(&b),
+            (Value::Float(a), Value::Float(b)) => a.total_cmp(&b),
+            (Value::Str(a), Value::Str(b)) | (Value::Big(a), Value::Big(b)) => a.get().cmp(b.get()),
+            _ => kind(a).cmp(&kind(b)),
+        }
     }
     impl Calls {
         fn ask(&self, id: u32, key: &str) -> (i32, Value<'static>) {
@@ -79,13 +100,23 @@ mod native {
         fn get<'a>(&'a self, id: u32, key: Value<'a>, hint: Option<&AtomicU32>) -> Value<'a> {
             let whole = match (self.whole(id), key) {
                 (Some(c), _) => c.0,
-                (None, Value::Str(s)) => match self.ask(id, &s) {
-                    (0, v) => return v,
-                    (kind, v) => {
-                        self.keep(id, v, kind == 1);
-                        v
+                (None, Value::Str(s)) => {
+                    if let Some(v) = self.single.borrow().get(&id).and_then(|m| m.get(s.get())) {
+                        return *v;
                     }
-                },
+                    match self.ask(id, &s) {
+                        (0, v) => {
+                            if matches!(v, Value::Str(_) | Value::Big(_) | Value::Host(..)) {
+                                self.single.borrow_mut().entry(id).or_default().insert(s.get().into(), v);
+                            }
+                            return v;
+                        }
+                        (kind, v) => {
+                            self.keep(id, v, kind == 1);
+                            v
+                        }
+                    }
+                }
                 (None, _) => self.load(id),
             };
             match (whole, key) {
@@ -107,11 +138,7 @@ mod native {
                 Value::Object(o) if !sorted => {
                     // SAFETY: `get` hands out members, never the list, so nobody else looks at it.
                     let o = unsafe { core::slice::from_raw_parts_mut(o.as_ptr() as *mut [Value<'static>; 2], o.len()) };
-                    o.sort_unstable_by(|a, b| match (a[0], b[0]) {
-                        (Value::Int(a), Value::Int(b)) => a.cmp(&b),
-                        (Value::Str(a), Value::Str(b)) => a.get().cmp(b.get()),
-                        _ => core::cmp::Ordering::Equal,
-                    });
+                    o.sort_unstable_by(|a, b| order(a[0], b[0]));
                     Value::object(o)
                 }
                 v => v,
@@ -186,7 +213,7 @@ pub extern "C" fn bl_new(
         #[cfg(target_arch = "wasm32")]
         memo: Default::default(),
         #[cfg(not(target_arch = "wasm32"))]
-        calls: native::Calls { ask, user, seen: Default::default() },
+        calls: native::Calls { ask, user, seen: Default::default(), single: Default::default() },
     }))
 }
 #[unsafe(no_mangle)]
@@ -199,9 +226,15 @@ pub unsafe extern "C" fn bl_drop(c: *mut Ctx) {
 pub unsafe extern "C" fn bl_reserve(c: *mut Ctx, size: usize) -> *mut u8 {
     unsafe { &(*c).arena }.reserve(size)
 }
+/// Releases everything beyond what is worth keeping for the next use. The output is gone, too.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bl_reset(c: *mut Ctx) {
-    unsafe { &mut (*c).arena }.reset();
+    let c = unsafe { &mut *c };
+    c.arena.reset();
+    if c.out.capacity() > 1 << 20 {
+        c.out = Vec::new();
+    }
+    c.show();
 }
 
 #[unsafe(no_mangle)]
@@ -290,6 +323,7 @@ pub unsafe extern "C" fn bl_render(
     {
         c.calls.seen.get_mut().clear();
         c.calls.seen.get_mut().shrink_to(1 << 16);
+        c.calls.single.get_mut().clear();
     }
     failed as i32
 }

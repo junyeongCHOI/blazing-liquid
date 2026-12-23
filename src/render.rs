@@ -59,6 +59,8 @@ pub(crate) struct Render<'a> {
     /// Set when a cached variable may live in arena space that is about to be rewound.
     pinned: bool,
     limited: bool,
+    /// How much larger than its input the result of a filter may be: bytes, or items of an array.
+    pub room: usize,
     /// Render, assign, cumulative render, cumulative assign.
     scores: [u64; 4],
     captured: Option<usize>,
@@ -138,6 +140,10 @@ impl Template {
         out: &mut Vec<u8>,
     ) -> Result<Vec<Error>, Error> {
         let start = out.len();
+        let l = &opts.limits;
+        // The largest text that the limits let pass, but enough for harmless intermediate results.
+        let room = [l.render_length, l.assign_score, l.cumulative_assign_score];
+        let room = room.into_iter().filter(|n| *n < u64::MAX).max().map_or(u64::MAX, |n| n.max(1 << 16));
         out.reserve(self.size_hint.load(Relaxed) as usize);
         let mut r = Render {
             arena,
@@ -150,6 +156,7 @@ impl Template {
             stack: 0,
             pinned: false,
             limited: opts.limits != crate::Limits::NONE,
+            room: usize::try_from(room).unwrap_or(usize::MAX),
             scores: [0; 4],
             captured: None,
             base: start,
@@ -408,14 +415,16 @@ impl<'a> Render<'a> {
             }
             let Some(f) = c.filter else { continue };
             f.check(given)?;
+            // Hosts keep the names they get a hint for, so only those written in the template have one.
+            let hint = matches!(c.args.first(), Some(Operand::Const(_))).then_some(&c.hint);
             if i + 1 == e.filters.len()
                 && let Some(out) = out.take()
             {
-                return self.filter(f.id, v, &args[..n], true, out);
+                return self.filter(f.id, v, &args[..n], hint, true, out);
             }
             let mut buf = core::mem::take(&mut self.scratch);
             buf.clear();
-            let r = self.filter(f.id, v, &args[..n], false, &mut buf);
+            let r = self.filter(f.id, v, &args[..n], hint, false, &mut buf);
             v = match r? {
                 // SAFETY: filters only append valid UTF-8.
                 Value::Undefined => Value::str(self.arena.str(unsafe { core::str::from_utf8_unchecked(&buf) })),
@@ -464,17 +473,14 @@ impl<'a> Render<'a> {
         for k in [kind, kind + 2] {
             self.scores[k] = self.scores[k].saturating_add(n);
         }
-        if self.scores[kind] > max[kind] || self.scores[kind + 2] > max[kind + 2] { self.exhausted() } else { Ok(()) }
-    }
-    fn exhausted(&self) -> Res<()> {
-        Err(Box::new(Error { fatal: true, ..Error::new("Memory limits exceeded") }))
+        if self.scores[kind] > max[kind] || self.scores[kind + 2] > max[kind + 2] { exhausted() } else { Ok(()) }
     }
     fn write_score(&mut self, len: usize) -> Res<()> {
         if let Some(last) = self.captured {
             self.captured = Some(len);
             return self.score(1, len.saturating_sub(last) as u64);
         }
-        if (len - self.base) as u64 > self.opts.limits.render_length { self.exhausted() } else { Ok(()) }
+        if (len - self.base) as u64 > self.opts.limits.render_length { exhausted() } else { Ok(()) }
     }
 
     // ---- nodes ----
@@ -728,7 +734,8 @@ impl<'a> Render<'a> {
         let (special, var) = (self.scope.slot(l.special), self.scope.slot(l.var));
         self.scope.push(special, self.arena.drop_ref(state));
         self.scope.push(var, Value::Nil);
-        let counted = self.limited && matches!(items, Items::Ints(_));
+        // A body scores by its nodes, so an empty one would run for free.
+        let counted = self.limited && (matches!(items, Items::Ints(_)) || l.body.is_empty());
         let mut result = Ok(());
         for i in 0..len {
             let at = first + if l.reversed { len - 1 - i } else { i };
@@ -765,7 +772,8 @@ impl<'a> Render<'a> {
         let (special, var) = (self.scope.slot(l.special), self.scope.slot(l.var));
         self.scope.push(special, self.arena.drop_ref(state));
         self.scope.push(var, Value::Nil);
-        let counted = self.limited && matches!(items, Items::Ints(_));
+        // A body scores by its nodes, so an empty one would run for free.
+        let counted = self.limited && (matches!(items, Items::Ints(_)) || l.body.is_empty());
         let mut result = Ok(());
         for i in 0..len {
             self.scope.slots[var].local = items.at((first + i) as usize);
@@ -786,6 +794,9 @@ impl<'a> Render<'a> {
             }
             if self.limited {
                 result = self.write_score(out.len());
+                if result.is_err() {
+                    break;
+                }
             }
         }
         self.scope.pop_to(saved);
@@ -968,6 +979,10 @@ impl<'a> Render<'a> {
     }
 }
 
+pub(crate) fn exhausted<T>() -> Res<T> {
+    Err(Box::new(Error { fatal: true, ..Error::new("Memory limits exceeded") }))
+}
+
 // ---- value semantics ----
 
 pub(crate) fn range_len(r: &[i64; 2]) -> i64 {
@@ -1071,7 +1086,7 @@ pub(crate) fn equal(a: Value, b: Value) -> bool {
 /// Ruby's `eql?`: like `equal`, but 1 and 1.0 differ. Used for hash keys and `uniq`.
 pub(crate) fn identical(a: Value, b: Value) -> bool {
     match (a, b) {
-        (Value::Int(_), Value::Float(_)) | (Value::Float(_), Value::Int(_)) => false,
+        (Value::Int(_) | Value::Big(_), Value::Float(_)) | (Value::Float(_), Value::Int(_) | Value::Big(_)) => false,
         (Value::Host(..), _) | (_, Value::Host(..)) => identical(a.plain(), b.plain()),
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| identical(*a, *b))
@@ -1226,8 +1241,9 @@ pub(crate) fn inspect(v: Value, a: &Arena, out: &mut Vec<u8>) {
         }
     }
 }
+/// Containers that are still with the host count once: assigning them copies nothing.
 fn assign_score(v: Value) -> u64 {
-    match v.plain() {
+    match v {
         Value::Str(s) => s.len() as u64,
         Value::Array(s) => s.iter().map(|v| assign_score(*v)).sum::<u64>() + 1,
         Value::Object(s) => s.iter().flatten().map(|v| assign_score(*v)).sum::<u64>() + 1,

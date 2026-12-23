@@ -2,7 +2,7 @@
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { create, LiquidError } from "./core.js";
+import { bounds, create, LiquidError } from "./core.js";
 
 /** The addon for this platform; throws if there is none. */
 export function native() {
@@ -26,7 +26,8 @@ export function native() {
       this.#partials = Partials.handle(partials);
     }
     render(data, { strict = false, now = Date.now(), utcOffset = 0, limits } = {}) {
-      return engine.render(this.#handle, this.#partials, Object(data ?? {}), strict, now / 1000, utcOffset, limits);
+      const all = limits && bounds(limits);
+      return engine.render(this.#handle, this.#partials, Object(data ?? {}), strict, now / 1000, utcOffset, all);
     }
   }
   return { Template, Partials };

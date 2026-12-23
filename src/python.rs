@@ -67,6 +67,7 @@ unsafe extern "C" {
     fn PyBool_FromLong(v: c_long) -> Obj;
     fn PyFloat_FromDouble(v: f64) -> Obj;
     fn PyFloat_AsDouble(o: Obj) -> f64;
+    fn PyType_IsSubtype(a: Obj, b: Obj) -> c_int;
     fn PyLong_FromLongLong(v: i64) -> Obj;
     fn PyLong_AsLongLongAndOverflow(o: Obj, overflow: *mut c_int) -> i64;
     fn PyUnicode_FromStringAndSize(s: *const u8, n: isize) -> Obj;
@@ -214,7 +215,7 @@ impl Py {
                 if overflow == 0 {
                     return Value::Int(v);
                 }
-            } else if (*o).class == s.float {
+            } else if (*o).class == s.float || PyType_IsSubtype((*o).class, s.float) != 0 {
                 return Value::Float(PyFloat_AsDouble(o));
             }
             // Anything else decides itself what it looks like: `__liquid__()` or `str()`.
@@ -269,17 +270,21 @@ unsafe fn raise(message: &str) {
         Py_DecRef(s);
     }
 }
-/// The interned `str` for a property name, as a borrowed reference.
-unsafe fn key(name: &str, hint: &AtomicU32) -> Obj {
+/// The interned `str` for a property name, as a borrowed reference. `None` if there are too many.
+unsafe fn key(name: &str, hint: &AtomicU32) -> Option<Obj> {
     unsafe {
         let s = state();
         let h = hint.load(Relaxed);
         if h >> 31 != 0 {
-            return (&(*s).keys)[(h & !(1 << 31)) as usize];
+            return Some((&(*s).keys)[(h & !(1 << 31)) as usize]);
         }
         let mut k = string(name);
         let found = PyDict_GetItemWithError((*s).index, k);
         let i = if found.is_null() {
+            if (*s).keys.len() >= crate::memo::NAMES.0 || name.len() > crate::memo::NAMES.1 {
+                Py_DecRef(k);
+                return None;
+            }
             PyUnicode_InternInPlace(&mut k);
             let n = PyLong_FromLongLong((*s).keys.len() as i64);
             PyDict_SetItem((*s).index, k, n);
@@ -291,7 +296,7 @@ unsafe fn key(name: &str, hint: &AtomicU32) -> Obj {
             PyLong_AsLongLongAndOverflow(found, &mut 0) as usize
         };
         hint.store(i as u32 | 1 << 31, Relaxed);
-        (&(*s).keys)[i]
+        Some((&(*s).keys)[i])
     }
 }
 impl Py {
@@ -301,8 +306,10 @@ impl Py {
             let flags = PyType_GetFlags((*o).class);
             if flags & DICT != 0 {
                 let (k, owned) = match (k, hint) {
-                    (Value::Str(s), Some(h)) => (key(&s, h), false),
-                    (Value::Str(s), None) => (string(&s), true),
+                    (Value::Str(s), h) => match h.and_then(|h| key(&s, h)) {
+                        Some(k) => (k, false),
+                        None => (string(&s), true),
+                    },
                     (Value::Int(i), _) => (PyLong_FromLongLong(i), true),
                     _ => return Value::Undefined,
                 };
@@ -480,11 +487,11 @@ unsafe extern "C" fn render(this: Obj, args: Obj, kwargs: Obj) -> Obj {
     unsafe {
         let s = state();
         let (mut data, mut strict, mut now, mut offset, mut limits) =
-            ((*s).none, 0 as c_int, f64::NAN, 0 as c_int, null_mut::<PyObject>());
+            ((*s).none, 0 as c_int, (*s).none, 0 as c_int, null_mut::<PyObject>());
         arguments!(
             args,
             kwargs,
-            c"|O$pdiO:render",
+            c"|O$pOiO:render",
             [c"data", c"strict", c"now", c"utc_offset", c"limits"],
             &mut data,
             &mut strict,
@@ -492,6 +499,10 @@ unsafe extern "C" fn render(this: Obj, args: Obj, kwargs: Obj) -> Obj {
             &mut offset,
             &mut limits
         );
+        let now = if now == (*s).none { time(null_mut()) } else { PyFloat_AsDouble(now) as i64 };
+        if !PyErr_Occurred().is_null() {
+            return null_mut();
+        }
         let mut bounds = Limits::NONE;
         if !limits.is_null() && limits != (*s).none {
             let l = &mut bounds;
@@ -524,7 +535,7 @@ unsafe extern "C" fn render(this: Obj, args: Obj, kwargs: Obj) -> Obj {
                 .as_ref()
                 .map(|p| &*((*(p as *const _ as *const Instance)).inner as *const Partials)),
             strict_errors: strict != 0,
-            now: if now.is_nan() { time(null_mut()) } else { now as i64 },
+            now,
             utc_offset: offset as i64,
             limits: bounds,
         };

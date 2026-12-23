@@ -18,6 +18,8 @@ typedef int32_t (*bl_ask)(uintptr_t user, uint32_t id, const char *key, size_t l
 
 bl_ctx *bl_new(bl_ask ask, uintptr_t user);
 void *bl_reserve(bl_ctx *, size_t size);
+// Releases what a large render left behind, including its output.
+void bl_reset(bl_ctx *);
 bl_partials *bl_partials_new(void);
 void bl_partials_drop(bl_partials *);
 int32_t bl_partials_add(bl_ctx *, bl_partials *, const char *name, size_t name_len, const char *source, size_t len);

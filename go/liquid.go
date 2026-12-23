@@ -9,6 +9,8 @@ package liquid
 // #include "liquid.h"
 // #cgo noescape bl_reserve
 // #cgo nocallback bl_reserve
+// #cgo noescape bl_reset
+// #cgo nocallback bl_reset
 // #cgo noescape bl_parse
 // #cgo nocallback bl_parse
 // #cgo noescape bl_partials_add
@@ -190,6 +192,9 @@ func (s *session) release() {
 	s.objects, s.err, s.panicked = s.objects[:0], nil, nil
 	if cap(s.objects) > 1<<16 {
 		s.objects = nil
+	}
+	if s.memory().len > 1<<19 { // its buffer may have twice the size
+		C.bl_reset(s.c)
 	}
 	mu.Lock()
 	idle = append(idle, s)

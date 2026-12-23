@@ -6,6 +6,10 @@ use core::cell::RefCell;
 use core::ptr::null;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
+/// Hosts keep property names for as long as they live, so they stop at this many, and at this length.
+#[cfg(any(feature = "node", feature = "python"))]
+pub(crate) const NAMES: (usize, usize) = (1 << 16, 256);
+
 #[derive(Default)]
 pub(crate) struct Memo(RefCell<Vec<Seen>>);
 /// A container: the properties read so far, and all of it once it was needed as a whole.

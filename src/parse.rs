@@ -3,11 +3,14 @@ use crate::filters::Filter;
 use crate::value::{Arena, Str, Value};
 use crate::{Error, Res, cat, fail, is_space, is_strippable};
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::AtomicU32;
 
 const MAX_DEPTH: u32 = 100;
+/// Up to this many variables, scanning their names is fastest.
+const FEW: usize = 64;
 
 // Nodes live in the template's own arena, so `'static` below means "as long as the `Template`".
 // `Template` never hands these references out with that lifetime.
@@ -36,11 +39,12 @@ pub(crate) struct Expr {
     pub base: Operand,
     pub filters: &'static [Call],
 }
-#[derive(Clone, Copy)]
 pub(crate) struct Call {
     /// `None` for unknown filters, which return their input.
     pub filter: Option<&'static Filter>,
     pub args: &'static [Operand],
+    /// For the property in the first argument, as in `Key`.
+    pub hint: AtomicU32,
     pub named: &'static [(Text, Operand)],
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -151,12 +155,23 @@ impl Template {
         let arena = Arena::new();
         // SAFETY: chunks never move and are only freed with the `Template` that owns the arena.
         let a: &'static Arena = unsafe { &*(&arena as *const Arena) };
-        let mut p = Parser { a, names: Vec::new(), toks: Vec::new(), at: 0, line: 1, trim: false, depth: 0, nest: 0 };
+        let mut p = Parser {
+            a,
+            names: Vec::new(),
+            index: BTreeMap::new(),
+            toks: Vec::new(),
+            at: 0,
+            line: 1,
+            trim: false,
+            depth: 0,
+            liquids: 0,
+            nest: 0,
+        };
         // Most templates fit into the first chunk; whatever is left over does not need much more.
         arena.next.set(source.len() * 4 + 96);
         let src = a.str(source);
         arena.next.set(source.len() + 96);
-        let mut lines = Lexer { src, pos: 0, line: 1, liquid: false };
+        let mut lines = Lexer { src, pos: 0, line: 1, liquid: false, open: false };
         let root = p.document(&mut lines).map_err(|mut e| {
             if e.syntax && e.line == 0 {
                 e.line = p.line;
@@ -236,29 +251,34 @@ struct Lexer {
     pos: usize,
     line: u32,
     liquid: bool,
+    /// No `%}` is left, so there is no point in searching for it again.
+    open: bool,
 }
 impl Lexer {
+    /// Distance from `at` to the next `%}`.
+    fn close(&mut self, at: usize) -> Option<usize> {
+        let n = if self.open { None } else { self.src[at..].find("%}") };
+        self.open = n.is_none();
+        n
+    }
     fn next(&mut self) -> Option<Text> {
         let rest = &self.src[self.pos..];
+        if rest.is_empty() {
+            return None;
+        }
         if self.liquid {
-            if rest.bytes().all(|c| c == b'\n') {
-                return None;
-            }
             let n = rest.find('\n').unwrap_or(rest.len());
             self.pos = (self.pos + n + 1).min(self.src.len());
             self.line += 1;
             return Some(&rest[..n]);
         }
-        if rest.is_empty() {
-            return None;
-        }
-        let (token, used) = if let Some(tag) = rest.strip_prefix("{%") {
-            match tag.find("%}") {
+        let (token, used) = if rest.starts_with("{%") {
+            match self.close(self.pos + 2) {
                 Some(n) => (&rest[..n + 4], n + 4),
                 None => ("{%", 2),
             }
         } else if rest.starts_with("{{") {
-            variable_token(rest)
+            self.variable()
         } else {
             let mut n = 1;
             let b = rest.as_bytes();
@@ -271,25 +291,25 @@ impl Lexer {
         self.line += newlines(token);
         Some(token)
     }
-}
-/// `{{ ... }}`, with the reference's recovery for `}` and `{%` inside. Returns (token, consumed).
-fn variable_token(s: Text) -> (Text, usize) {
-    let b = s.as_bytes();
-    let mut i = 2;
-    while i < b.len() {
-        match (b[i], b.get(i + 1)) {
-            (b'}', Some(b'}')) => return (&s[..i + 2], i + 2),
-            (b'}', _) => return (&s[..i + 1], i + 1),
-            (b'{', Some(b'%')) => {
-                let end = s[i + 2..].find("%}").map_or(i + 2, |n| i + n + 4);
-                return (&s[..end], end);
+    /// `{{ ... }}`, with the reference's recovery for `}` and `{%` inside. Returns (token, consumed).
+    fn variable(&mut self) -> (Text, usize) {
+        let s = &self.src[self.pos..];
+        let b = s.as_bytes();
+        let mut i = 2;
+        while i < b.len() {
+            match (b[i], b.get(i + 1)) {
+                (b'}', Some(b'}')) => return (&s[..i + 2], i + 2),
+                (b'}', _) => return (&s[..i + 1], i + 1),
+                (b'{', Some(b'%')) => {
+                    let end = i + self.close(self.pos + i + 2).map_or(2, |n| n + 4);
+                    return (&s[..end], end);
+                }
+                _ => i += 1,
             }
-            _ => i += 1,
         }
+        ("{{", s.len())
     }
-    ("{{", s.len())
 }
-
 /// `{%- name markup -%}` -> (name, markup, newlines before the markup).
 fn tag_token(t: Text) -> Option<(Text, Text, u32)> {
     let s = t.strip_prefix("{%")?.strip_suffix("%}")?;
@@ -336,9 +356,21 @@ fn never_closed<X>(block: &str) -> Res<X> {
     syntax(&cat(&["'", block, "' tag was never closed"]))
 }
 
+/// Of several arguments with the same name, the last one counts.
+fn latest(mut args: Vec<(Text, Operand)>) -> Vec<(Text, Operand)> {
+    if args.len() > 1 {
+        let last: BTreeMap<Text, u32> = args.iter().map(|a| a.0).zip(0..).collect();
+        let mut i = 0..;
+        args.retain(|a| i.next() == last.get(a.0).copied());
+    }
+    args
+}
+
 struct Parser {
     a: &'static Arena,
     names: Vec<Text>,
+    /// Slots by name, once there are more than a `FEW`.
+    index: BTreeMap<Text, u32>,
     /// Tokens of the markup being parsed, and the cursor into them.
     toks: Vec<Tok>,
     at: usize,
@@ -346,16 +378,28 @@ struct Parser {
     /// The last tag ended in `-%}`: strip the next text.
     trim: bool,
     depth: u32,
+    /// `{% liquid %}` tags around the current one. They do not count as blocks.
+    liquids: u32,
     nest: u32,
 }
 
 impl Parser {
     fn slot(&mut self, name: Text) -> u32 {
-        let i = self.names.iter().position(|n| *n == name).unwrap_or_else(|| {
+        let n = self.names.len();
+        let known = if n <= FEW {
+            self.names.iter().position(|n| *n == name).map(|i| i as u32)
+        } else {
+            self.index.get(name).copied()
+        };
+        known.unwrap_or_else(|| {
             self.names.push(name);
-            self.names.len() - 1
-        });
-        i as u32
+            if n == FEW {
+                self.index.extend(self.names.iter().copied().zip(0..));
+            } else if n > FEW {
+                self.index.insert(name, n as u32);
+            }
+            n as u32
+        })
     }
 
     // ---- expressions ----
@@ -499,6 +543,16 @@ impl Parser {
         })
     }
     fn operand(&mut self, s: Text) -> Res<Operand> {
+        // Brackets inside string literals were not counted by `skip_expr`.
+        self.nest += 1;
+        if self.nest > MAX_DEPTH {
+            return fail("Nesting too deep");
+        }
+        let o = self.nested(s)?;
+        self.nest -= 1;
+        Ok(o)
+    }
+    fn nested(&mut self, s: Text) -> Res<Operand> {
         let s = trim(s);
         let b = s.as_bytes();
         let quoted = |q| s.len() > 1 && b[0] == q && b[s.len() - 1] == q;
@@ -525,7 +579,7 @@ impl Parser {
             }
         }
         let digits = b.strip_prefix(b"-").unwrap_or(b);
-        if digits[0].is_ascii_digit() && digits.iter().all(|c| c.is_ascii_digit() || *c == b'.') {
+        if digits.first().is_some_and(u8::is_ascii_digit) && digits.iter().all(|c| c.is_ascii_digit() || *c == b'.') {
             return Ok(Operand::Const(if digits.contains(&b'.') {
                 Value::Float(crate::num::parse_float(s))
             } else {
@@ -550,7 +604,7 @@ impl Parser {
     /// `name.key[expr]`: scans for `[...]` and word segments, ignoring anything else.
     fn lookup(&mut self, s: Text) -> Res<Operand> {
         let (b, mut i) = (s.as_bytes(), 0);
-        let (mut root, mut keys) = (None, Vec::new());
+        let (mut root, mut keys, mut unmatched) = (None, Vec::new(), 0);
         while i < b.len() {
             if b[i] == b'[' {
                 let mut depth = 0;
@@ -558,6 +612,10 @@ impl Parser {
                     depth += (*c == b'[') as i32 - (*c == b']') as i32;
                     depth == 0
                 });
+                unmatched += end.is_none() as u32;
+                if unmatched > MAX_DEPTH {
+                    return fail("Nesting too deep");
+                }
                 if let Some(n) = end.filter(|n| *n > 1) {
                     let op = self.operand(&s[i + 1..i + n])?;
                     root = root.or(Some(None));
@@ -617,7 +675,6 @@ impl Parser {
                         let name = self.toks[self.at].1;
                         self.at += 2;
                         let v = self.expr()?;
-                        named.retain(|n| n.0 != name);
                         named.push((name, v));
                     } else {
                         args.push(self.expr()?);
@@ -627,7 +684,12 @@ impl Parser {
                     }
                 }
             }
-            filters.push(Call { filter, args: self.a.take(args), named: self.a.take(named) });
+            filters.push(Call {
+                filter,
+                args: self.a.take(args),
+                hint: AtomicU32::new(0),
+                named: self.a.take(latest(named)),
+            });
         }
         self.eat(T::End)?;
         Ok(self.a.one(Expr { base, filters: self.a.take(filters) }))
@@ -689,11 +751,17 @@ impl Parser {
             }
             if let Some((name, markup)) = tag {
                 if name == "liquid" {
+                    if self.liquids >= MAX_DEPTH {
+                        return fail("Nesting too deep");
+                    }
+                    self.liquids += 1;
                     self.line = self.line.saturating_sub(lex.liquid as u32);
-                    let mut inner = Lexer { src: markup, pos: 0, line: self.line, liquid: true };
+                    let src = markup.trim_end_matches('\n');
+                    let mut inner = Lexer { src, pos: 0, line: self.line, liquid: true, open: false };
                     if let Some((tag, _)) = self.body(&mut inner, nodes, blank)? {
                         return Err(unknown_tag(tag, "liquid", "%}"));
                     }
+                    self.liquids -= 1;
                     continue;
                 }
                 let line = self.line;
@@ -980,12 +1048,19 @@ impl Parser {
                         let key = p.eat(T::Id)?;
                         p.eat(T::Colon)?;
                         let v = p.expr()?;
-                        attrs.retain(|a| a.0 != key);
                         attrs.push((key, v));
                         p.try_eat(T::Comma);
                     }
                     p.eat(T::End)?;
-                    Ok(Partial { isolated, name, with, each, alias, attrs: p.a.take(attrs), hint: AtomicU32::new(0) })
+                    Ok(Partial {
+                        isolated,
+                        name,
+                        with,
+                        each,
+                        alias,
+                        attrs: p.a.take(latest(attrs)),
+                        hint: AtomicU32::new(0),
+                    })
                 })?;
                 Kind::Partial(self.a.one(p))
             }

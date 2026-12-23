@@ -155,6 +155,21 @@ impl Big {
         }
         Big::from(neg, d)
     }
+    /// `self / 10^k`, rounded down, or half away from zero.
+    fn unscale(&self, k: u32, half: bool) -> Big {
+        if let (Small(v), Some(p)) = (self, 10i128.checked_pow(k)) {
+            let near = (v.unsigned_abs() + p as u128 / 2) / p as u128;
+            return Small(if half { near as i128 * v.signum() } else { v.div_euclid(p) });
+        }
+        // Dividing by a power of ten only drops digits, however many there are.
+        let (neg, mut d) = self.parts();
+        let n = d.len().saturating_sub(k as usize);
+        let rest = &d[n..];
+        let away = if half { rest.len() == k as usize && rest[0] >= 5 } else { neg && rest.iter().any(|d| *d > 0) };
+        d.truncate(n);
+        let q = Big::from(false, d).add(&Small(away as i128));
+        if neg { q.neg() } else { q }
+    }
     fn write(&self, out: &mut String) {
         let (neg, d) = self.parts();
         if neg {
@@ -434,15 +449,12 @@ impl Num {
     pub fn round(self, places: i32) -> Result<Num, f64> {
         let int = matches!(self, Int(_));
         let (m, e) = self.split()?;
-        let cut = -(e.saturating_add(places));
+        let cut = e.saturating_add(places).saturating_neg();
         let wrap = |m, e| if int { Int(m) } else { Dec(m, e) };
         if cut <= 0 {
             return Ok(wrap(m, e));
         }
-        let (neg, one) = (m.is_neg(), Small(1).scale(cut as u32));
-        let m = if neg { m.neg() } else { m };
-        let q = m.add(&m).add(&one).div_rem(&one.add(&one)).0;
-        let q = if neg { q.neg() } else { q };
+        let q = m.unscale(cut as u32, true);
         Ok(if int { Int(q.scale(cut as u32)) } else { Dec(q, -places) })
     }
     /// Integer part towards negative (`up == false`) or positive infinity.
@@ -452,7 +464,7 @@ impl Num {
             return Ok(Int(m.scale(e as u32)));
         }
         let m = if up { m.neg() } else { m };
-        let q = m.div_rem(&Small(1).scale(-e as u32)).0;
+        let q = m.unscale(e.unsigned_abs(), false);
         Ok(Int(if up { q.neg() } else { q }))
     }
     pub fn to_i32(&self) -> i32 {
@@ -641,6 +653,30 @@ mod tests {
         let digits = |s: &str| s.bytes().filter(u8::is_ascii_digit).collect::<Vec<_>>();
         let mine = std::format!("{}", m.abs());
         assert_eq!(digits(mine.trim_end_matches('0')), digits(std.split('e').next().unwrap()), "shortest {std}");
+    }
+
+    /// Dropping digits against real division, on both sides of the `i128` limit.
+    #[test]
+    fn unscale() {
+        let show = |b: Big| {
+            let mut s = String::new();
+            b.write(&mut s);
+            s
+        };
+        for digits in ["0", "4", "5", "15", "25", "149", "150", "99999", "50000"] {
+            for zeros in [0, 3, 36, 45] {
+                for sign in ["", "-"] {
+                    let m = Big::parse(&(String::from(sign) + digits + &"0".repeat(zeros) + "1"));
+                    for k in [1, 2, 5, 37, 38, 39, 40, 48, 60] {
+                        let one = Small(1).scale(k);
+                        assert_eq!(show(m.unscale(k, false)), show(m.div_rem(&one).0));
+                        let abs = if m.is_neg() { m.clone().neg() } else { m.clone() };
+                        let q = abs.add(&abs).add(&one).div_rem(&one.add(&one)).0;
+                        assert_eq!(show(m.unscale(k, true)), show(if m.is_neg() { q.neg() } else { q }));
+                    }
+                }
+            }
+        }
     }
 
     /// Our float conversions against the standard library's, over random bit patterns.

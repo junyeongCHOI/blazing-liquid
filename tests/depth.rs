@@ -64,6 +64,12 @@ fn deep_nesting_fails_cleanly() {
         }
         let expr = format!("{{{{ {}a{} }}}}", "a[".repeat(5000), "]".repeat(5000));
         render(&[], &expr);
+        // Brackets in strings are only found when the string is read again.
+        for n in [90, 101, 200_000] {
+            render(&[], &format!("{{{{ a[']{}x{}'] }}}}", "[".repeat(n), "]".repeat(n)));
+            render(&[], &format!("{{{{ a[']{}'] }}}}", "[".repeat(n)));
+            render(&[], &format!("{{% {}echo a %}}", "liquid ".repeat(n)));
+        }
         assert!(Arena::new().json(&"[".repeat(100_000)).is_none());
     });
 }

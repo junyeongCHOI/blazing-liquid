@@ -39,7 +39,7 @@ template.render({ products: [{ title: "모자" }] }); // <b>모자</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@main/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.0/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -111,17 +111,27 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | --- | ---: | ---: | ---: |
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
-| Bun 1.4 | 9.3 µs | 9.2 µs | 252 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 167 KB |
-| Go 1.27 | 10.2 µs | | 674 KB |
-| Node.js 22 | 11.6 µs | 9.1 µs | 252 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 167 KB |
+| Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 179 KB |
+| Go 1.27 | 10.2 µs | | 693 KB |
+| Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 179 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
 liquid-spec의 벤치마크 템플릿 10개를 Apple M5에서 측정한 기하평균입니다. 렌더 시간에는 데이터를 넘기는 시간이 들어 있습니다. Rust만 엔진 형식으로 미리 변환한 데이터를 썼습니다. Bun과 Node.js는 WebAssembly 표시가 없으면 네이티브 애드온으로 측정했습니다. LiquidJS는 10개 중 6개에서 출력이 조금 다릅니다.
 
 Node.js에서 큰 배열을 순회하는 템플릿은 WebAssembly가 더 빠를 수 있습니다. 객체 1,000개를 순회할 때 애드온은 358 µs, WebAssembly는 257 µs가 걸렸습니다. `blazing-liquid/wasm`을 불러오면 WebAssembly를 씁니다.
+
+### 메모리
+
+| Node.js 22 | 애드온 | WebAssembly | LiquidJS 10.31 |
+| --- | ---: | ---: | ---: |
+| 파싱한 템플릿 하나 | 16.2 KB | 19.1 KB | 62.5 KB |
+| 렌더 한 번에 할당하는 JavaScript 힙 | 5.3 KB | 6.4 KB | 210 KB |
+| 상품 20,000개를 정렬하고 출력할 때의 최대 사용량 | 26 MB | 41 MB | 130 MB |
+
+위 두 항목은 벤치마크 템플릿 중 partial이 없는 4개로 측정했습니다. 원본 크기는 평균 3.3 KB입니다. 엔진이 쓰는 메모리는 JavaScript 힙 밖에 있고 다음 렌더에서 재사용하므로 두 번째 항목에 넣지 않았습니다. 마지막 항목은 20번 렌더하는 동안 프로세스 전체에서 늘어난 양이며, 상품 데이터는 뺐습니다.
 
 ## 동작 방식
 

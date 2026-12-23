@@ -36,7 +36,6 @@ unsafe extern "C" {
         out: *mut Js,
     ) -> Status;
     fn napi_set_named_property(e: Env, o: Js, name: *const c_char, v: Js) -> Status;
-    fn napi_get_named_property(e: Env, o: Js, name: *const c_char, out: *mut Js) -> Status;
     fn napi_get_property(e: Env, o: Js, key: Js, out: *mut Js) -> Status;
     fn napi_get_all_property_names(
         e: Env,
@@ -284,6 +283,9 @@ impl Data {
         let new = s.index.len() as u32;
         let i = s.index.get(name).copied().unwrap_or(new);
         if i == new {
+            if i as usize >= crate::memo::NAMES.0 || name.len() > crate::memo::NAMES.1 {
+                return Some(unsafe { string(e, name.as_bytes()) }).filter(|k| !k.is_null());
+            }
             let keys = unsafe { get(null_mut(), |k| napi_get_reference_value(e, s.keys, k)) }?;
             if unsafe { napi_set_element(e, keys, i, unique(e, name)?) } != 0 {
                 return None;
@@ -453,7 +455,7 @@ unsafe extern "C" fn partials(e: Env, i: Info) -> Js {
         external(e, all)
     }
 }
-/// `render(template, partials, data, strict, now, utcOffset, limits)`
+/// `render(template, partials, data, strict, now, utcOffset, limits)`, with the limits as an array.
 unsafe extern "C" fn render(e: Env, i: Info) -> Js {
     unsafe {
         let (s, [template, partials, data, strict, now, offset, limits]) = arguments(e, i);
@@ -461,15 +463,15 @@ unsafe extern "C" fn render(e: Env, i: Info) -> Js {
         let mut bounds = Limits::NONE;
         if get(0, |t| napi_typeof(e, limits, t)) == Some(OBJECT) {
             let l = &mut bounds;
-            for (name, l) in [
-                (c"renderLength", &mut l.render_length),
-                (c"renderScore", &mut l.render_score),
-                (c"assignScore", &mut l.assign_score),
-                (c"cumulativeRenderScore", &mut l.cumulative_render_score),
-                (c"cumulativeAssignScore", &mut l.cumulative_assign_score),
-            ] {
-                let v = get(null_mut(), |v| napi_get_named_property(e, limits, name.as_ptr(), v));
-                if let Some(v) = v.and_then(number) {
+            let all = [
+                &mut l.render_length,
+                &mut l.render_score,
+                &mut l.assign_score,
+                &mut l.cumulative_render_score,
+                &mut l.cumulative_assign_score,
+            ];
+            for (i, l) in all.into_iter().enumerate() {
+                if let Some(v) = get(null_mut(), |v| napi_get_element(e, limits, i as u32, v)).and_then(number) {
                     *l = v as u64;
                 }
             }
@@ -509,17 +511,22 @@ unsafe extern "C" fn render(e: Env, i: Info) -> Js {
         let result = if d.failed.get() {
             null_mut()
         } else {
-            match r {
+            let v = match r {
                 Ok(_) if !out.is_ascii() && widen(core::str::from_utf8_unchecked(&out), &mut d.wide) => {
                     get(null_mut(), |v| napi_create_string_utf16(e, d.wide.as_ptr(), d.wide.len(), v))
                         .unwrap_or(null_mut())
                 }
                 Ok(_) => string(e, &out),
-                Err(error) => {
-                    raise(e, s, &error.full());
-                    null_mut()
-                }
+                Err(_) => null_mut(),
+            };
+            if v.is_null() {
+                raise(
+                    e,
+                    s,
+                    &r.map_or_else(|e| e.full(), |_| "Liquid error: the output is too long for a string".into()),
+                );
             }
+            v
         };
         if out.capacity() <= 1 << 20 {
             d.out = out;

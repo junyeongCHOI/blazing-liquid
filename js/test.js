@@ -63,6 +63,52 @@ for (const backend of [native, wasm]) {
     assert.equal(render(source, {}, { limits: { renderLength: 1000 } }).length, 1000);
   });
 
+  test("limits are checked", () => {
+    const text = (limits) => render("{{ s }}", { s: "x".repeat(1000) }, { limits });
+    assert.match(text({ renderLength: "100" }), /Memory limits exceeded/);
+    for (const l of [Infinity, 2 ** 70, null, undefined, 1000.5]) assert.equal(text({ renderLength: l }).length, 1000);
+    for (const l of [NaN, "", "1k", -1, {}]) assert.throws(() => text({ renderLength: l }), TypeError);
+  });
+
+  test("limits do not load what is only assigned", () => {
+    const a = { name: "n", get other() { throw new Error("read"); } };
+    a.self = a;
+    const limits = { assignScore: 100, cumulativeAssignScore: 100 };
+    assert.equal(render("{% assign p = a %}{{ p.name }}", { a }, { limits }), "n");
+  });
+
+  test("hostile templates", () => {
+    for (let i = 0; i < 2000; i++) render("{{ a['][-]'] }}");
+    assert.throws(() => new Template("{% " + "liquid ".repeat(200000) + "%}"), /too deep/);
+    assert.throws(() => new Template("{{ a[']" + "[".repeat(200000) + "'] }}"), /too deep/);
+    assert.equal(render("hi {{ x }}", { x: 1 }), "hi 1");
+  });
+
+  test("more property names than are remembered", () => {
+    const t = new Template("{{ a | map: k }}{{ a[0][k] }}");
+    for (let i = 0; i < 1000; i++) assert.equal(t.render({ a: [{ ["k" + i]: i }], k: "k" + i }), `${i}${i}`);
+    const long = "n".repeat(300);
+    assert.equal(render(`{{ o.${long} }}{{ o.${long} }}`, { o: { [long]: 1 } }), "11");
+    const names = Array.from({ length: 70000 }, (_, i) => "p" + i);
+    const o = Object.fromEntries(names.map((k, i) => [k, i % 10]));
+    assert.equal(render(names.map((k) => `{{ o.${k} }}`).join(""), { o }), names.map((_, i) => i % 10).join(""));
+  });
+
+  test("containers that change while they are converted", () => {
+    const list = [{ toJSON: () => (list.push(...Array(3000).fill("x".repeat(50))), 1) }, 2];
+    assert.ok(render("{{ l }}", { l: list }).startsWith("12"));
+    const shrinking = [{ toJSON: () => ((shrinking.length = 1), 1) }, 2, 3];
+    assert.equal(render("{{ l }}", { l: shrinking }), "1");
+  });
+
+  test("outputs longer than a string can be", () => {
+    // Bun's strings may be longer, and other engines differ in the error.
+    if (globalThis.Bun) return;
+    const t = new Template("{% for i in (1..54000) %}{{ s }}{% endfor %}");
+    assert.throws(() => t.render({ s: "x".repeat(10000) }));
+    assert.equal(render("hi {{ x }}", { x: 1 }), "hi 1");
+  });
+
   test("nested renders and large outputs", () => {
     const inner = new Template("{{ v }}");
     assert.equal(render("{{ a }}{{ b.c }}{{ a }}", { a: "a", b: { get c() { return inner.render({ v: "x".repeat(1e6) }); } } }).length, 1e6 + 2);

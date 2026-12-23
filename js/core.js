@@ -3,12 +3,24 @@
 const [NIL, BOOL, INT, FLOAT, STRING, ARRAY, OBJECT, BIG, HOST] = [1, 2, 3, 4, 5, 6, 7, 8, 14];
 const LIMITS = ["renderLength", "renderScore", "assignScore", "cumulativeRenderScore", "cumulativeAssignScore"];
 
+/** Names are kept forever, so there is a limit for their number and length. */
+const MAX_NAMES = 1 << 16;
+const MAX_NAME = 256;
 /** Levels of containers that may be converted at once, as `{{ object }}` does. */
 const MAX_DEPTH = 100;
 
 export class LiquidError extends Error {
   name = "LiquidError";
 }
+
+/** The limits in the order of `LIMITS`, with `Infinity` for those that are not set. */
+export const bounds = (limits) =>
+  LIMITS.map((key) => {
+    const v = limits[key] ?? Infinity;
+    const n = typeof v === "string" && !v.trim() ? NaN : Number(v);
+    if (!(n >= 0)) throw new TypeError(`limits.${key} must be a positive number, not ${JSON.stringify(v)}`);
+    return n;
+  });
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -119,8 +131,9 @@ export function create(module, view = portable) {
           key = text.read(ptr, ptr + length);
           if (hint) {
             let index = keyIndex.get(key);
-            if (index === undefined) keyIndex.set(key, (index = keys.push(key) - 1));
-            words[hint >> 2] = ~index;
+            if (index === undefined && keys.length < MAX_NAMES && length <= MAX_NAME)
+              keyIndex.set(key, (index = keys.push(key) - 1));
+            if (index !== undefined) words[hint >> 2] = ~index;
           }
         }
         const object = objects[id];
@@ -150,10 +163,13 @@ export function create(module, view = portable) {
         const object = objects[id];
         const array = Array.isArray(object);
         const list = array ? object : Object.keys(object);
-        let at = reserve(list.length * (array ? 16 : 32), 8);
+        // `toJSON` may add items, for which there is no room.
+        const { length } = list;
+        let at = reserve(length * (array ? 16 : 32), 8);
         const from = at;
-        words[(context >> 2) + 2] = from + list.length * (array ? 16 : 32);
-        for (const item of list) {
+        words[(context >> 2) + 2] = from + length * (array ? 16 : 32);
+        for (let i = 0; i < length; i++) {
+          const item = list[i];
           let v = item;
           if (!array) {
             v = object[item];
@@ -179,11 +195,20 @@ export function create(module, view = portable) {
     const outer = [context, objects, depths, level, failure];
     context = idle.pop() ?? wasm.bl_new();
     refresh();
+    const stack = wasm.__stack_pointer.value;
+    let trapped = false;
     try {
       return f();
+    } catch (e) {
+      trapped = e instanceof WebAssembly.RuntimeError || wasm.__stack_pointer.value !== stack;
+      throw e;
     } finally {
-      wasm.bl_reset(context);
-      idle.push(context);
+      // A trap leaves WebAssembly's stack as it is, and the context in the middle of something.
+      if (trapped) wasm.__stack_pointer.value = stack;
+      else {
+        wasm.bl_reset(context);
+        idle.push(context);
+      }
       [context, objects, depths, level, failure] = outer;
     }
   };
@@ -235,15 +260,16 @@ export function create(module, view = portable) {
         objects = [Object(data ?? {})];
         depths = [0];
         failure = undefined;
-        let bounds = 0;
+        let at = 0;
         if (limits) {
-          bounds = reserve(40, 8);
-          words[(context >> 2) + 2] = bounds + 40;
-          const view = new BigInt64Array(wasm.memory.buffer, bounds, 5);
-          LIMITS.forEach((key, i) => (view[i] = BigInt(limits[key] ?? -1)));
+          const all = bounds(limits);
+          at = reserve(40, 8);
+          words[(context >> 2) + 2] = at + 40;
+          const view = new BigUint64Array(wasm.memory.buffer, at, 5);
+          all.forEach((n, i) => (view[i] = n < 2 ** 64 ? BigInt(Math.floor(n)) : 2n ** 64n - 1n));
         }
         const partials = Partials.handle(this.#partials);
-        const failed = wasm.bl_render(context, this.#handle, partials, strict, now / 1000, utcOffset, bounds);
+        const failed = wasm.bl_render(context, this.#handle, partials, strict, now / 1000, utcOffset, at);
         if (failure) throw failure.e;
         if (failed) throw new LiquidError(result());
         return result();

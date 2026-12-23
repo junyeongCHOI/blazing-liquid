@@ -39,7 +39,7 @@ This works right away through WebAssembly. For the faster native addon, run `scr
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@main/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.0/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -111,17 +111,27 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | --- | ---: | ---: | ---: |
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
-| Bun 1.4 | 9.3 µs | 9.2 µs | 252 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 167 KB |
-| Go 1.27 | 10.2 µs | | 674 KB |
-| Node.js 22 | 11.6 µs | 9.1 µs | 252 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 167 KB |
+| Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 179 KB |
+| Go 1.27 | 10.2 µs | | 693 KB |
+| Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 179 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
 Geometric mean of the ten benchmark templates in liquid-spec on an Apple M5. Render times include handing over the data, except for Rust, which starts from data already in the engine's format. Bun and Node.js use the native addon unless marked WebAssembly. LiquidJS writes slightly different output for six of the ten templates.
 
 In Node.js, WebAssembly can be faster for templates that loop over large arrays: 257 µs against 358 µs for 1,000 objects. Import `blazing-liquid/wasm` to use it.
+
+### Memory
+
+| Node.js 22 | Addon | WebAssembly | LiquidJS 10.31 |
+| --- | ---: | ---: | ---: |
+| One parsed template | 16.2 KB | 19.1 KB | 62.5 KB |
+| JavaScript heap allocated per render | 5.3 KB | 6.4 KB | 210 KB |
+| Peak while sorting and listing 20,000 products | 26 MB | 41 MB | 130 MB |
+
+The first two rows use the four benchmark templates without partials, 3.3 KB of source on average. The engine's own memory is outside the JavaScript heap and reused between renders, so the second row leaves it out. The last row is the growth of the whole process over 20 renders, without the product data.
 
 ## How it works
 

@@ -231,20 +231,25 @@ func (s *session) other(v any, depth int, out unsafe.Pointer) {
 }
 
 // whole converts one level of a container. It sets *out last: methods called meanwhile may panic.
+// They may also change the container, so there is room for its first size only.
 func (s *session) whole(o any, depth int, out unsafe.Pointer) C.int32_t {
 	switch o := o.(type) {
 	case nil:
 		put(out, tagObject, 0, unsafe.Pointer(s.memory().ptr))
 		return 1
 	case map[string]any:
-		p := s.reserve(len(o)*2*size, 8)
-		at := p
+		n, room := 0, len(o)
+		p := s.reserve(room*2*size, 8)
 		for k, v := range o {
+			if n == room {
+				break
+			}
+			at := unsafe.Add(p, n*2*size)
+			n++
 			s.text(k, tagString, at)
 			s.write(v, depth, unsafe.Add(at, size))
-			at = unsafe.Add(at, 2*size)
 		}
-		put(out, tagObject, len(o), p)
+		put(out, tagObject, n, p)
 		return 2
 	case []any:
 		p := s.reserve(len(o)*size, 8)
@@ -260,20 +265,22 @@ func (s *session) whole(o any, depth int, out unsafe.Pointer) C.int32_t {
 	}
 	switch r.Kind() {
 	case reflect.Slice, reflect.Array:
-		p := s.reserve(r.Len()*size, 8)
-		for i := range r.Len() {
-			s.write(r.Index(i).Interface(), depth, unsafe.Add(p, i*size))
+		n, room := 0, r.Len()
+		p := s.reserve(room*size, 8)
+		for ; n < room && n < r.Len(); n++ {
+			s.write(r.Index(n).Interface(), depth, unsafe.Add(p, n*size))
 		}
-		put(out, tagArray, r.Len(), p)
+		put(out, tagArray, n, p)
 		return 1
 	case reflect.Map:
-		p := s.reserve(r.Len()*2*size, 8)
-		at := p
-		for i := r.MapRange(); i.Next(); at = unsafe.Add(at, 2*size) {
+		n, room := 0, r.Len()
+		p := s.reserve(room*2*size, 8)
+		for i := r.MapRange(); n < room && i.Next(); n++ {
+			at := unsafe.Add(p, n*2*size)
 			s.write(i.Key().Interface(), depth, at)
 			s.write(i.Value().Interface(), depth, unsafe.Add(at, size))
 		}
-		put(out, tagObject, r.Len(), p)
+		put(out, tagObject, n, p)
 		return 2
 	case reflect.Struct:
 		fields := fieldsOf(r.Type())

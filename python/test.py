@@ -69,6 +69,33 @@ class Tests(unittest.TestCase):
         self.assertIn("Memory limits exceeded", render(source, limits={"render_length": 100}))
         self.assertEqual(len(render(source, limits={"render_length": 1000})), 1000)
 
+    def test_limits_do_not_load_what_is_only_assigned(self):
+        a = {"name": "n"}
+        a["self"] = a
+        self.assertEqual(render("{% assign p = a %}{{ p.name }}", {"a": a}, limits={"assign_score": 100}), "n")
+
+    def test_now(self):
+        year = str(datetime.now().year)
+        self.assertEqual(render("{{ 'now' | date: '%Y' }}", now=None), year)
+        self.assertEqual(render("{{ 'now' | date: '%Y' }}"), year)
+        self.assertEqual(render("{{ 'now' | date: '%Y' }}", now=0), "1970")
+        self.assertRaises(TypeError, render, "", now="x")
+
+    def test_float_subclasses(self):
+        class F(float):
+            pass
+
+        data = {"v": F(1.5), "l": [F(10.0), F(9.0)]}
+        self.assertEqual(render("{% if v > 1 %}{{ v }}{% endif %} {{ l | sort | join: ' ' }}", data), "1.5 9.0 10.0")
+
+    def test_more_names_than_are_remembered(self):
+        t = Template("{{ a | map: k }}{{ a[0][k] }}")
+        for i in range(1000):
+            self.assertEqual(t.render({"a": [{f"k{i}": i}], "k": f"k{i}"}), f"{i}{i}")
+        names = [f"p{i}" for i in range(70000)] + ["n" * 300]
+        source = "".join("{{ o.%s }}" % n for n in names)
+        self.assertEqual(render(source, {"o": {n: i % 10 for i, n in enumerate(names)}}), "".join(str(i % 10) for i in range(70001)))
+
     def test_data_that_changes_while_rendering(self):
         inner = Template("{{ v }}")
 

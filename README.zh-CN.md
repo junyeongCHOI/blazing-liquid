@@ -39,7 +39,7 @@ template.render({ products: [{ title: "帽子" }] }); // <b>帽子</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@main/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.0/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -111,17 +111,27 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | --- | ---: | ---: | ---: |
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
-| Bun 1.4 | 9.3 µs | 9.2 µs | 252 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 167 KB |
-| Go 1.27 | 10.2 µs | | 674 KB |
-| Node.js 22 | 11.6 µs | 9.1 µs | 252 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 167 KB |
+| Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 179 KB |
+| Go 1.27 | 10.2 µs | | 693 KB |
+| Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 179 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
 数据为 liquid-spec 中 10 个基准模板在 Apple M5 上的几何平均值。渲染时间包含传递数据的时间，只有 Rust 使用了预先转换为引擎格式的数据。Bun 和 Node.js 未标注 WebAssembly 的结果均使用原生插件。LiquidJS 在其中 6 个模板上的输出略有不同。
 
 在 Node.js 中遍历大型数组时，WebAssembly 可能更快：遍历 1,000 个对象时，插件需要 358 µs，WebAssembly 需要 257 µs。导入 `blazing-liquid/wasm` 即可使用 WebAssembly。
+
+### 内存
+
+| Node.js 22 | 插件 | WebAssembly | LiquidJS 10.31 |
+| --- | ---: | ---: | ---: |
+| 一个已解析的模板 | 16.2 KB | 19.1 KB | 62.5 KB |
+| 每次渲染分配的 JavaScript 堆内存 | 5.3 KB | 6.4 KB | 210 KB |
+| 排序并输出 20,000 件商品时的峰值 | 26 MB | 41 MB | 130 MB |
+
+前两行使用基准模板中不含 partial 的 4 个模板测得，源码平均为 3.3 KB。引擎自身的内存位于 JavaScript 堆之外，并在多次渲染之间重复使用，因此未计入第二行。最后一行是渲染 20 次期间整个进程增加的内存，不含商品数据。
 
 ## 工作原理
 

@@ -16,8 +16,19 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     }
 }
 
-/// Precompiled parts of `core` mention it in their unwind tables, but nothing here ever unwinds.
-#[cfg(not(target_arch = "wasm32"))]
+// Precompiled parts of `core` mention it in their unwind tables, but nothing here ever unwinds. It
+// is weak, so that programs may also link Rust libraries that bring the real one.
+#[cfg(target_vendor = "apple")]
+core::arch::global_asm!(
+    ".globl _rust_eh_personality",
+    ".weak_definition _rust_eh_personality",
+    ".p2align 2",
+    "_rust_eh_personality:",
+    "ret",
+);
+#[cfg(not(any(target_arch = "wasm32", target_vendor = "apple", windows)))]
+core::arch::global_asm!(".weak rust_eh_personality", ".p2align 2", "rust_eh_personality:", "ret");
+#[cfg(windows)]
 #[unsafe(no_mangle)]
 extern "C" fn rust_eh_personality() {}
 
