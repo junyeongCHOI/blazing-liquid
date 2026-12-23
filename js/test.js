@@ -91,6 +91,11 @@ for (const backend of [native, wasm]) {
     assert.match(text("{{ (1..1000) | reverse | first }}", 1000), /Memory limits exceeded/);
     assert.equal(text("{{ a | sort | join }}", 100), "a b");
     assert.match(text("{{ a | sort | join }}", 8), /Memory limits exceeded/);
+    // Nested arrays count as they are loaded.
+    const b = Array(100).fill("x");
+    const nested = (filterScore) => render("{{ a | has: 'y' }}", { a: [b, b] }, { limits: { filterScore } });
+    assert.equal(nested(10_000), "false");
+    assert.match(nested(150), /Memory limits exceeded/);
   });
 
   test("limits do not load what is only assigned", () => {

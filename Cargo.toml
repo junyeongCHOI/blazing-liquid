@@ -1,6 +1,6 @@
 [package]
 name = "blazing-liquid"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2024"
 description = "Fast Liquid template engine written in Rust, for Node.js, Bun, browsers, Python, Go and Rust"
 license = "MIT"

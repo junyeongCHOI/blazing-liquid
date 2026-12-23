@@ -1,5 +1,5 @@
 //! Templates and data made to crash the engine or to use far more than they should.
-use blazing_liquid::{Arena, Limits, Options, Template};
+use blazing_liquid::{Arena, Limits, Options, Partials, Template};
 use std::time::{Duration, Instant};
 
 const LIMITS: Limits = Limits {
@@ -150,7 +150,12 @@ fn filters_work_within_their_limit() {
     let of = |n| Options { limits: Limits { filter_score: n, ..Limits::NONE }, ..Default::default() };
     assert_eq!(render("{{ 'abc' | slice: 0, 3 }}", "{}", &of(10)), "abc");
     assert!(render("{{ 'abc' | slice: 0, 3 }}", "{}", &of(9)).contains("Memory limits exceeded"));
-    // Data that stays with the host counts once it is loaded.
+    // What exceeds the limit in one partial leaves nothing for the next.
+    let mut partials = Partials::new();
+    partials.insert("p", "{{ (1..60) | size }}{{ (1..60) | reverse | size }}").unwrap();
+    partials.insert("q", "{{ 'abc' | size }}").unwrap();
+    let opts100 = Options { partials: Some(&partials), ..of(100) };
+    assert_eq!(render("{% render 'q' %} {% render 'p' %}|{% render 'q' %}", "{}", &opts100), "3 60|");
     let ordinary = "{{ 이름 | default: '고객' }}님 {% assign x = 목록 | split: ',' %}{{ x | sort | join: ', ' }}";
     assert_eq!(render(ordinary, r#"{"목록": "나,가,다"}"#, &opts), "고객님 가, 나, 다");
 }

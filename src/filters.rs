@@ -215,13 +215,19 @@ fn items<'a>(v: Value<'a>, r: &mut Render<'a>) -> Res<&'a [Value<'a>]> {
         Value::Nil | Value::Undefined => &[],
         Value::Array(s) if !s.iter().any(|v| matches!(v, Value::Array(_) | Value::Host(true, ..))) => s.get(),
         Value::Array(s) => {
-            fn flatten<'a>(s: &[Value<'a>], out: &mut List<Value<'a>>) {
+            fn flatten<'a>(s: &[Value<'a>], out: &mut List<Value<'a>>, r: &mut Render<'a>) -> Res<()> {
                 for v in s {
-                    if let Some(s) = v.elements() { flatten(s, out) } else { out.push(*v) }
+                    if let Some(s) = v.elements() {
+                        r.spend(s.len() as u64)?;
+                        flatten(s, out, r)?;
+                    } else {
+                        out.push(*v);
+                    }
                 }
+                Ok(())
             }
             let mut out = List::new(a, 0);
-            flatten(&s, &mut out);
+            flatten(&s, &mut out, r)?;
             out.done()
         }
         Value::Range(ends) => {
@@ -627,9 +633,10 @@ impl<'a> Render<'a> {
         if self.filter_score == u64::MAX {
             return Ok(());
         }
-        let Some(left) = self.filter_score.checked_sub(n) else { return exhausted() };
-        self.filter_score = left;
-        Ok(())
+        // Once exceeded, nothing is left: a partial's error ends only that partial.
+        let left = self.filter_score.checked_sub(n);
+        self.filter_score = left.unwrap_or(0);
+        if left.is_some() { Ok(()) } else { exhausted() }
     }
 
     /// Applies one filter within the limits; see `apply`.
