@@ -3,7 +3,7 @@ use crate::num::{self, Num, Op, to_num};
 use crate::render::{
     Render, at, equal, exhausted, find, find_any, identical, range_len, size, text, to_integer, write_text,
 };
-use crate::value::{Arena, List, Value, put, same};
+use crate::value::{List, Value, put, same};
 use crate::{Error, Res, cat, date::Time, fail, is_space, is_strippable};
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -310,40 +310,66 @@ fn order(a: Value, b: Value) -> Option<Ordering> {
     }
 }
 
+/// Whatever is `identical` has the same hash. Looks at containers down to `depth` levels.
+fn hash(v: Value, seed: u64, depth: u32, inner: bool) -> u64 {
+    let of = |v: Value| hash(v, seed, depth - 1, true);
+    let text = |s: &str| s.bytes().fold(seed, |h, c| (h ^ c as u64).wrapping_mul(0x100_0000_01b3));
+    let float = |f: f64| (f + 0.0).to_bits();
+    let v = if depth > 0 { v.plain() } else { v };
+    let n = match v {
+        Value::Bool(b) => b as u64,
+        // Members compare by value, 1 like 1.0.
+        Value::Int(i) => num::as_float(v).map_or(i as u64, float),
+        Value::Big(s) if !inner => text(&s),
+        Value::Big(s) => num::as_float(v).map_or_else(|| text(&s), float),
+        Value::Float(f) => float(f),
+        Value::Str(s) => text(&s),
+        // Many items may share a large member, which must not be read again for each.
+        Value::Array(s) if inner && s.len() > 32 => s.len() as u64,
+        Value::Object(s) if inner && s.len() > 32 => s.len() as u64,
+        Value::Array(s) if depth > 0 => s.iter().fold(1, |h, v| (h ^ of(*v)).wrapping_mul(0x100_0000_01b3)),
+        // In any order.
+        Value::Object(s) if depth > 0 => s.iter().fold(2, |h: u64, p| h.wrapping_add(of(p[0]) ^ of(p[1]) << 7)),
+        _ => 3,
+    };
+    let n = (n ^ seed ^ n >> 32).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    (n ^ n >> 29).wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 32
+}
 /// Keeps the first of each group of equal keys.
-fn uniq<'a>(pairs: &[(Value<'a>, Value<'a>)], out: &mut List<Value<'a>>, now: i64, a: &Arena) {
-    /// Whatever is `identical` has the same hash. Containers look at their direct members only,
-    /// because `inner` ones may still be with the host.
-    fn hash(v: Value, seed: u64, inner: bool) -> u64 {
-        let of = |v: Value| hash(v, seed, true);
-        let n = match v {
-            Value::Bool(b) => b as u64,
-            // Members compare by value, 1 like 1.0. Integers beyond 64 bits may equal a float.
-            Value::Int(i) if (i as f64).abs() < 9e18 => (i as f64).to_bits(),
-            Value::Float(f) if f.abs() < 9e18 => (f + 0.0).to_bits(),
-            Value::Str(s) => s.bytes().fold(seed, |h, c| (h ^ c as u64).wrapping_mul(0x100_0000_01b3)),
-            Value::Array(s) if !inner => s.iter().fold(1, |h, v| (h ^ of(*v)).wrapping_mul(0x100_0000_01b3)),
-            // In any order.
-            Value::Object(s) if !inner => s.iter().fold(2, |h: u64, p| h.wrapping_add(of(p[0]) ^ of(p[1]) << 7)),
-            _ => 3,
-        };
-        n.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32
-    }
-    // Different each time, so that nobody can prepare strings with equal hashes.
-    let seed = (pairs.as_ptr() as u64 ^ now as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+fn uniq<'a>(pairs: &[(Value<'a>, Value<'a>)], out: &mut List<Value<'a>>, r: &mut Render<'a>) -> Res<()> {
+    // Different each time, so that nobody can prepare keys with equal hashes.
+    let seed = (pairs.as_ptr() as u64 ^ r.opts.now as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let mask = (pairs.len() * 2).next_power_of_two() - 1;
-    let table = a.fill(mask + 1, u32::MAX);
-    'next: for (n, (key, v)) in pairs.iter().enumerate() {
-        let mut i = hash(*key, seed, false) as usize & mask;
-        while table[i] != u32::MAX {
-            if identical(pairs[table[i] as usize].0, *key) {
-                continue 'next;
+    let table = r.arena.fill(mask + 1, (0, u32::MAX));
+    // Reading nested containers from the host takes time, so that has to wait until it is needed.
+    'depth: for depth in 1..=3 {
+        table.fill((0, u32::MAX));
+        while out.pop().is_some() {}
+        let mut same = 0;
+        'next: for (n, (key, v)) in pairs.iter().enumerate() {
+            let h = hash(*key, seed, depth, false) as u32;
+            let mut i = h as usize & mask;
+            while table[i].1 != u32::MAX {
+                if table[i].0 == h {
+                    if identical(pairs[table[i].1 as usize].0, *key) {
+                        continue 'next;
+                    }
+                    same += 1;
+                    if depth < 3 && same > pairs.len() {
+                        continue 'depth;
+                    }
+                    if r.limited && same % 4 == 0 {
+                        r.score(0, 1)?;
+                    }
+                }
+                i = (i + 1) & mask;
             }
-            i = (i + 1) & mask;
+            table[i] = (h, n as u32);
+            out.push(*v);
         }
-        table[i] = n as u32;
-        out.push(*v);
+        break;
     }
+    Ok(())
 }
 
 /// Copies `s`, substituting the bytes for which `sub` returns a replacement.
@@ -759,7 +785,7 @@ impl<'a> Render<'a> {
                     let Some(key) = key else { return Ok(Value::Nil) };
                     pairs.push((key.prim(a).plain(), *v));
                 }
-                uniq(&pairs, &mut out, self.opts.now, a);
+                uniq(&pairs, &mut out, self)?;
                 // SAFETY: only `out`, which is older and large enough, is still needed.
                 unsafe { a.rewind(mark) };
                 return Ok(Value::array(out.done()));

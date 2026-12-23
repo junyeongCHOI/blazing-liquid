@@ -542,6 +542,16 @@ pub fn compare(a: Value, b: Value) -> Option<Ordering> {
         _ => None,
     }
 }
+/// The float that an integer is equal to, if there is one.
+pub fn as_float(v: Value) -> Option<f64> {
+    let f = match v {
+        Value::Int(i) => i as f64,
+        // No float has more digits.
+        Value::Big(s) if s.len() < 311 => to_num(v).f64(),
+        _ => return None,
+    };
+    (compare(v, Value::Float(f)) == Some(Ordering::Equal)).then_some(f)
+}
 /// Like `to_num`, but keeps integral floats exact instead of using their shortest decimal.
 fn exact(v: Value) -> Num {
     match v {

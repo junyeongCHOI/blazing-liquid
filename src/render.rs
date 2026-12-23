@@ -58,7 +58,7 @@ pub(crate) struct Render<'a> {
     stack: u32,
     /// Set when a cached variable may live in arena space that is about to be rewound.
     pinned: bool,
-    limited: bool,
+    pub limited: bool,
     /// How much larger than its input the result of a filter may be: bytes, or items of an array.
     pub room: usize,
     /// Render, assign, cumulative render, cumulative assign.
@@ -467,7 +467,7 @@ impl<'a> Render<'a> {
         self.errors.push(*e);
         Ok(text)
     }
-    fn score(&mut self, kind: usize, n: u64) -> Res<()> {
+    pub fn score(&mut self, kind: usize, n: u64) -> Res<()> {
         let l = &self.opts.limits;
         let max = [l.render_score, l.assign_score, l.cumulative_render_score, l.cumulative_assign_score];
         for k in [kind, kind + 2] {

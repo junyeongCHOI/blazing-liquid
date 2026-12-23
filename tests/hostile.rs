@@ -92,6 +92,32 @@ fn uniq_compares_little() {
     let list: String = (0..60_000).map(|i| format!(r#"{{"id": {}, "t": "x"}},"#, i % 50_000)).collect();
     let data = format!(r#"{{"a": [{}{{"t": "x", "id": 0.0}}], "b": [1, 1.0, [1], "1", true, true]}}"#, list);
     assert_eq!(quick("uniq", || render("{{ a | uniq | size }}", &data, &Options::default())), "50000");
+    // Large integers, nested containers and values chosen for a hash without a seed.
+    let odd = 0xf1de_83e1_9937_733du64; // the inverse of the first multiplier
+    let makes: [(&str, fn(u64, u64) -> String); 7] = [
+        ("64 bits", |i, _| format!("{}", 9_500_000_000_000_000_000 + i * 7)),
+        ("negative", |i, _| format!("-{}", 9_100_000_000_000_000_000 + i)),
+        ("80 digits", |i, _| format!("1{:079}", i)),
+        ("large member", |i, _| format!(r#"{{"id": {}}}"#, 9_500_000_000_000_000_000 + i)),
+        ("one level", |i, _| format!(r#"{{"node": {{"id": {i}}}}}"#)),
+        ("two levels", |i, _| format!(r#"{{"a": {{"b": {{"id": {i}}}}}}}"#)),
+        ("chosen", |i, odd| format!("{}", (i + 1).wrapping_mul(odd) as i64)),
+    ];
+    for (name, make) in makes {
+        let list: Vec<String> = (0..40_000).map(|i| make(i % 30_000, odd)).collect();
+        let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));
+        assert_eq!(quick(name, || render("{{ a | uniq | size }}", &nested, &Options::default())), "30000", "{name}");
+    }
+    // Beyond what the hash looks at, limits end the search.
+    let list: Vec<String> = (0..20_000).map(|i| format!(r#"[{{"a": {{"b": {{"c": {{"id": {i}}}}}}}}}]"#)).collect();
+    let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));
+    let opts = Options { limits: LIMITS, ..Default::default() };
+    assert!(quick("deep", || render("{{ a | uniq | size }}", &nested, &opts)).contains("Memory limits exceeded"));
+    // Equal members share a hash, whatever their type.
+    let list = r#"{"a": [{"x": 1e80}, {"x": 1_}, {"x": 1e19}, {"x": 10000000000000000000}, {"x": 9223372036854775807},
+        {"x": 9223372036854775807.0}, {"x": 9223372036854775808}, {"x": 4}, {"x": 4.0}, {"x": 0.0}, {"x": -0.0}]}"#;
+    let list = list.replace("1_", &format!("1{}", "0".repeat(80)));
+    assert_eq!(render("{{ a | uniq | size }}", &list, &Options::default()), "6");
     // A float is never the same as an integer, not even beyond 64 bits.
     let big = r#"{"a": [10000000000000000000, 1e19, 10000000000000000000, 1e19]}"#;
     assert_eq!(render("{{ a | uniq | size }}", big, &Options::default()), "2");
