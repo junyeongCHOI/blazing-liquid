@@ -112,10 +112,10 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
 | Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 183 KB |
-| Go 1.27 | 10.2 µs | | 697 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 188 KB |
+| Go 1.27 | 10.2 µs | | 703 KB |
 | Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 183 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 188 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
@@ -144,7 +144,7 @@ The first two rows use the four benchmark templates without partials, 3.3 KB of 
 
 ### Is it compatible with Shopify Liquid?
 
-It implements the core language and passes all 6,551 liquid-spec tests that apply to it. Another 1,005 are skipped because they need Ruby objects, Shopify's own tags and filters, or non-UTF-8 strings. Templates are parsed in `strict2` mode, so some malformed templates that Ruby Liquid accepts are rejected.
+It implements the core language and passes all 6,551 liquid-spec tests that apply to it. Another 1,005 are skipped because they need Ruby objects, Shopify's own tags and filters, or non-UTF-8 strings. Templates are parsed in `strict2` mode, so some malformed templates that Ruby Liquid accepts are rejected. Unlike in Ruby Liquid, names may use letters of any script, as in `{{ 이름 }}`.
 
 ### Can it replace LiquidJS?
 

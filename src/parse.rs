@@ -231,6 +231,15 @@ struct Tok(T, Text);
 fn word_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
 }
+/// Names of variables and properties, unlike those of tags, may use letters, marks and digits of any script.
+fn name_char(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '-') || crate::marks::is_mark(c)
+}
+/// Length of the name that `s` starts with, including a `?` at its end.
+fn name_len(s: &str) -> usize {
+    let n = s.find(|c| !name_char(c)).unwrap_or(s.len());
+    n + (n > 0 && s.as_bytes().get(n) == Some(&b'?')) as usize
+}
 fn trim(s: Text) -> Text {
     s.trim_matches(is_strippable)
 }
@@ -411,15 +420,15 @@ impl Parser {
         let (b, mut i) = (s.as_bytes(), 0);
         while i < b.len() {
             let (c, next) = (b[i], b.get(i + 1).copied().unwrap_or(0));
+            let letter = || s[i..].starts_with(char::is_alphabetic);
             let digits = |i: usize| run(&s[i..], |c| c.is_ascii_digit());
             let (kind, n) = match c {
                 b' ' | b'\t'..=b'\r' => {
                     i += 1;
                     continue;
                 }
-                b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
-                    let n = run(&s[i..], |c| word_char(c) || c == b'-');
-                    let n = n + (b.get(i + n) == Some(&b'?')) as usize;
+                b'a'..=b'z' | b'A'..=b'Z' | b'_' | 0x80.. if c < 0x80 || letter() => {
+                    let n = name_len(&s[i..]);
                     let op = &s[i..i + n] == "contains" && self.toks.last().is_none_or(|t| t.0 != T::Dot);
                     (if op { T::Comparison } else { T::Id }, n)
                 }
@@ -624,12 +633,11 @@ impl Parser {
                     continue;
                 }
             }
-            let mut n = run(&s[i..], |c| word_char(c) || c == b'-');
+            let n = name_len(&s[i..]);
             if n == 0 {
-                i += 1;
+                i += s[i..].chars().next().map_or(1, char::len_utf8);
                 continue;
             }
-            n += (b.get(i + n) == Some(&b'?')) as usize;
             let w = &s[i..i + n];
             i += n;
             if root.is_none() {
@@ -838,13 +846,12 @@ impl Parser {
             "assign" => {
                 *blank = true;
                 // The name is whatever directly precedes the first usable `=`.
-                let sig = |c: u8| word_char(c) || matches!(c, b'-' | b'.' | b'[' | b']' | b'(' | b')');
+                let sig = |c| name_char(c) || matches!(c, '.' | '[' | ']' | '(' | ')');
                 let split = markup.match_indices('=').find_map(|(i, _)| {
                     let head = markup[..i].trim_end_matches(is_space);
-                    let n = head.bytes().rev().take_while(|c| sig(*c)).count();
-                    let last = head.strip_suffix(')').unwrap_or(head).bytes().next_back();
-                    last.is_some_and(|c| sig(c) && c != b'(' && c != b')')
-                        .then(|| (&head[head.len() - n..], &markup[i + 1..]))
+                    let from = head.trim_end_matches(sig).len();
+                    let last = head.strip_suffix(')').unwrap_or(head).chars().next_back();
+                    last.is_some_and(|c| sig(c) && c != '(' && c != ')').then(|| (&head[from..], &markup[i + 1..]))
                 });
                 let (slot, expr) = self.assign(split).map_err(|mut e| {
                     if e.syntax {

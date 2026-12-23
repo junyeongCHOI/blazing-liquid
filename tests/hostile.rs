@@ -33,6 +33,26 @@ fn signs_without_digits() {
 }
 
 #[test]
+fn letters_of_any_script() {
+    for s in ["{{ a['x]가'] }}", "{{ a['x]é b'] }}", "{{ a['x]“'] }}", "{% assign “ = 1 %}", "{% assign 가) = 1 %}"]
+    {
+        render(s, "{}", &Options::default());
+    }
+    // Other characters are still errors, among them quotes that a text editor has replaced.
+    for (s, c) in [
+        ("{{ a | append: “b” }}", "“"),
+        ("{{ 가✅ }}", "✅"),
+        ("{{ a\u{a0}}}", "\u{a0}"),
+        ("{{ １ }}", "１"),
+        ("{{ \u{301}a }}", "\u{301}"),
+        ("{{ a\u{200b} }}", "\u{200b}"),
+    ] {
+        assert!(render(s, "{}", &Options::default()).contains(&format!("Unexpected character {c}")), "{s}");
+    }
+    assert_eq!(render("{% 가 %}", "{}", &Options::default()), "Liquid syntax error (line 1): Unknown tag '{% 가 %}'");
+}
+
+#[test]
 fn parsing_takes_linear_time() {
     let parse = |name: &str, s: String| quick(name, || Template::parse(&s).map(|_| ()).map_err(|e| e.to_string()));
     let _ = parse("blank lines", format!("{{% liquid {} echo a %}}", "\n".repeat(400_000)));
@@ -40,6 +60,8 @@ fn parsing_takes_linear_time() {
     let _ = parse("open tags in raw", "{% raw %}".to_string() + &"{%".repeat(400_000));
     let _ = parse("open tags in variables", "{{ {%".repeat(400_000));
     parse("variables", (0..100_000).map(|i| format!("{{{{v{i}}}}}")).collect()).unwrap();
+    let _ = parse("a long name", format!("{{{{ {} }}}}", "가".repeat(400_000)));
+    let _ = parse("a long assignment", format!("{{% assign {}“ = 1 %}}", "가=".repeat(100_000)));
     let args: String = (0..50_000).map(|i| format!(", k{i}: 1")).collect();
     let _ = parse("named arguments", format!("{{{{ a | default: 1{args} }}}}"));
     let _ = parse("attributes", format!("{{% render 'p'{args} %}}"));

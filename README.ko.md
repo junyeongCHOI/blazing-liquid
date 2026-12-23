@@ -112,10 +112,10 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
 | Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 183 KB |
-| Go 1.27 | 10.2 µs | | 697 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 188 KB |
+| Go 1.27 | 10.2 µs | | 703 KB |
 | Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 183 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 188 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
@@ -144,7 +144,7 @@ Node.js에서 큰 배열을 순회하는 템플릿은 WebAssembly가 더 빠를 
 
 ### Shopify Liquid와 호환되나요?
 
-핵심 문법을 모두 구현했고, 해당하는 liquid-spec 테스트 6,551개를 전부 통과합니다. Ruby 객체, Shopify 전용 태그와 필터, UTF-8이 아닌 문자열이 필요한 1,005개는 건너뜁니다. `strict2` 모드로 파싱하므로 Ruby Liquid가 허용하는 잘못된 템플릿 일부는 거부합니다.
+핵심 문법을 모두 구현했고, 해당하는 liquid-spec 테스트 6,551개를 전부 통과합니다. Ruby 객체, Shopify 전용 태그와 필터, UTF-8이 아닌 문자열이 필요한 1,005개는 건너뜁니다. `strict2` 모드로 파싱하므로 Ruby Liquid가 허용하는 잘못된 템플릿 일부는 거부합니다. Ruby Liquid와 달리 `{{ 이름 }}`처럼 한글 등 모든 문자로 된 이름을 쓸 수 있습니다.
 
 ### LiquidJS를 대체할 수 있나요?
 

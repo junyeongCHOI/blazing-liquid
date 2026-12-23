@@ -112,10 +112,10 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
 | Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 183 KB |
-| Go 1.27 | 10.2 µs | | 697 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 188 KB |
+| Go 1.27 | 10.2 µs | | 703 KB |
 | Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 183 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 188 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
@@ -144,7 +144,7 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 
 ### 它与 Shopify Liquid 兼容吗？
 
-它实现了 Liquid 的核心语言，并通过了全部 6,551 项适用的 liquid-spec 测试。另有 1,005 项测试被跳过，因为它们依赖 Ruby 对象、Shopify 专有的标签和过滤器，或非 UTF-8 字符串。模板以 `strict2` 模式解析，因此 Ruby Liquid 能接受的部分不规范模板会被拒绝。
+它实现了 Liquid 的核心语言，并通过了全部 6,551 项适用的 liquid-spec 测试。另有 1,005 项测试被跳过，因为它们依赖 Ruby 对象、Shopify 专有的标签和过滤器，或非 UTF-8 字符串。模板以 `strict2` 模式解析，因此 Ruby Liquid 能接受的部分不规范模板会被拒绝。与 Ruby Liquid 不同，名称可以使用任何文字的字母，例如 `{{ 姓名 }}`。
 
 ### 它可以替代 LiquidJS 吗？
 

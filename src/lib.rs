@@ -16,6 +16,7 @@ mod date;
 pub mod ffi;
 mod filters;
 mod json;
+mod marks;
 #[cfg(any(all(feature = "ffi", target_arch = "wasm32"), feature = "node", feature = "python"))]
 mod memo;
 #[cfg(feature = "node")]
