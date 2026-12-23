@@ -39,7 +39,7 @@ template.render({ products: [{ title: "帽子" }] }); // <b>帽子</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.2/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.3/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
