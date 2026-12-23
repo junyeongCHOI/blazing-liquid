@@ -1,0 +1,35 @@
+[package]
+name = "blazing-liquid"
+version = "0.1.0"
+edition = "2024"
+description = "Fast Liquid template engine written in Rust, for Node.js, Bun, browsers, Python, Go and Rust"
+license = "MIT"
+repository = "https://github.com/junyeongCHOI/blazing-liquid"
+keywords = ["liquid", "template", "shopify", "wasm", "templating"]
+categories = ["template-engine", "wasm", "no-std"]
+include = ["src", "README.md", "LICENSE"]
+
+[lib]
+crate-type = ["rlib"]
+
+[[example]]
+name = "spec"
+path = "spec/server.rs"
+
+[features]
+std = []
+# C ABI, for the WebAssembly and Go builds.
+ffi = []
+# The Node-API addon for Node.js and Bun.
+node = []
+# The CPython extension module (stable ABI, 3.10 or later).
+python = []
+# Allocator and panic handler for stand-alone library builds without `std`.
+runtime = []
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

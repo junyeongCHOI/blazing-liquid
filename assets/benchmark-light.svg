@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 260" role="img" aria-label="Render time: Rust 4.0 µs, Python 6.7 µs, Bun 9.3 µs, Go 10.2 µs, Node.js 11.6 µs, LiquidJS, Bun 50.8 µs, LiquidJS, Node.js 68.6 µs" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<path d="M169.5,4V256" stroke="#d1d9e0"/>
+<text x="156" y="27.0" text-anchor="end" font-size="15" fill="#1f2328" font-weight="600">Rust</text>
+<path d="M170,14h32.7a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-32.7z" fill="#d63a17"/>
+<text x="216.7" y="27.0" font-size="15" fill="#1f2328" style="font-variant-numeric:tabular-nums">4.0 µs</text>
+<text x="156" y="61.0" text-anchor="end" font-size="15" fill="#1f2328" font-weight="600">Python</text>
+<path d="M170,48h57.5a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-57.5z" fill="#d63a17"/>
+<text x="241.5" y="61.0" font-size="15" fill="#1f2328" style="font-variant-numeric:tabular-nums">6.7 µs</text>
+<text x="156" y="95.0" text-anchor="end" font-size="15" fill="#1f2328" font-weight="600">Bun</text>
+<path d="M170,82h81.4a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-81.4z" fill="#d63a17"/>
+<text x="265.4" y="95.0" font-size="15" fill="#1f2328" style="font-variant-numeric:tabular-nums">9.3 µs</text>
+<text x="156" y="129.0" text-anchor="end" font-size="15" fill="#1f2328" font-weight="600">Go</text>
+<path d="M170,116h89.7a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-89.7z" fill="#d63a17"/>
+<text x="273.7" y="129.0" font-size="15" fill="#1f2328" style="font-variant-numeric:tabular-nums">10.2 µs</text>
+<text x="156" y="163.0" text-anchor="end" font-size="15" fill="#1f2328" font-weight="600">Node.js</text>
+<path d="M170,150h102.5a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-102.5z" fill="#d63a17"/>
+<text x="286.5" y="163.0" font-size="15" fill="#1f2328" style="font-variant-numeric:tabular-nums">11.6 µs</text>
+<text x="156" y="209.0" text-anchor="end" font-size="15" fill="#59636e">LiquidJS, Bun</text>
+<path d="M170,196h462.5a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-462.5z" fill="#8c959f"/>
+<text x="646.5" y="209.0" font-size="15" fill="#59636e" style="font-variant-numeric:tabular-nums">50.8 µs</text>
+<text x="156" y="243.0" text-anchor="end" font-size="15" fill="#59636e">LiquidJS, Node.js</text>
+<path d="M170,230h626.0a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h-626.0z" fill="#8c959f"/>
+<text x="810.0" y="243.0" font-size="15" fill="#59636e" style="font-variant-numeric:tabular-nums">68.6 µs</text>
+</svg>

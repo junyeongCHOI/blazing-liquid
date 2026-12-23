@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77", "setuptools-rust>=1.10"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blazing-liquid"
+version = "0.1.0"
+description = "Fast Liquid template engine written in Rust, for Node.js, Bun, browsers, Python, Go and Rust"
+license = "MIT"
+requires-python = ">=3.10"
+keywords = ["liquid", "template engine", "templating", "shopify", "rust"]
+
+[project.urls]
+Repository = "https://github.com/junyeongCHOI/blazing-liquid"
+
+[tool.setuptools]
+packages = ["blazing_liquid"]
+package-data = { blazing_liquid = ["*.pyi", "py.typed"] }
+
+[[tool.setuptools-rust.ext-modules]]
+target = "blazing_liquid._native"
+path = "../Cargo.toml"
+binding = "NoBinding"
+py-limited-api = "auto"
+features = ["python", "runtime"]
+args = ["--crate-type", "cdylib"]
+debug = false
+
+[tool.distutils.bdist_wheel]
+py_limited_api = "cp310"

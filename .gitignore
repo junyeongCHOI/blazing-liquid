@@ -1,0 +1,13 @@
+target/
+node_modules/
+__pycache__/
+*.so
+*.tgz
+*.whl
+.venv/
+*.egg-info/
+python/build/
+*.node
+Cargo.lock
+.claude/
+.DS_Store
