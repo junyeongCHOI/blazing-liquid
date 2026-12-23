@@ -108,6 +108,28 @@ fn uniq_compares_little() {
         let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));
         assert_eq!(quick(name, || render("{{ a | uniq | size }}", &nested, &Options::default())), "30000", "{name}");
     }
+    // Large members, in the same order and in reverse.
+    let member = |i: usize, k: usize, back: bool| {
+        let mut all: Vec<String> = (0..k).map(|j| format!(r#""k{j}": {}"#, if j + 1 == k { i } else { 0 })).collect();
+        if back {
+            all.reverse();
+        }
+        format!("{{{}}}", all.join(","))
+    };
+    for back in [false, true] {
+        let list: Vec<String> =
+            (0..4000).map(|i| format!(r#"{{"d": {}}}"#, member(i / 2, 100, back && i % 2 == 1))).collect();
+        let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));
+        assert_eq!(quick("members", || render("{{ a | uniq | size }}", &nested, &Options::default())), "2000");
+    }
+    let two = format!(
+        r#"{{"a": {}, "b": {}, "c": {}}}"#,
+        member(1, 50_000, false),
+        member(1, 50_000, true),
+        member(2, 50_000, true)
+    );
+    let source = "{% if a == b %}same{% endif %}{% if a != c %} other{% endif %}";
+    assert_eq!(quick("reverse", || render(source, &two, &Options::default())), "same other");
     // Beyond what the hash looks at, limits end the search.
     let list: Vec<String> = (0..20_000).map(|i| format!(r#"[{{"a": {{"b": {{"c": {{"id": {i}}}}}}}}}]"#)).collect();
     let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));

@@ -1,7 +1,7 @@
 //! The standard filters.
 use crate::num::{self, Num, Op, to_num};
 use crate::render::{
-    Render, at, equal, exhausted, find, find_any, identical, range_len, size, text, to_integer, write_text,
+    Render, at, equal, exhausted, find, find_any, identical_in, range_len, size, text, to_integer, write_text,
 };
 use crate::value::{List, Value, put, same};
 use crate::{Error, Res, cat, date::Time, fail, is_space, is_strippable};
@@ -310,12 +310,14 @@ fn order(a: Value, b: Value) -> Option<Ordering> {
     }
 }
 
-/// Whatever is `identical` has the same hash. Looks at containers down to `depth` levels.
-fn hash(v: Value, seed: u64, depth: u32, inner: bool) -> u64 {
-    let of = |v: Value| hash(v, seed, depth - 1, true);
+/// Whatever is `identical` has the same hash. Looks at containers down to `depth` levels, and adds
+/// to `work` how much that was.
+fn hash(v: Value, seed: u64, depth: u32, inner: bool, work: &mut u64) -> u64 {
     let text = |s: &str| s.bytes().fold(seed, |h, c| (h ^ c as u64).wrapping_mul(0x100_0000_01b3));
     let float = |f: f64| (f + 0.0).to_bits();
     let v = if depth > 0 { v.plain() } else { v };
+    *work += if let Value::Str(s) | Value::Big(s) = v { 1 + (s.len() >> 3) as u64 } else { 1 };
+    let mut of = |v: Value| hash(v, seed, depth - 1, true, work);
     let n = match v {
         Value::Bool(b) => b as u64,
         // Members compare by value, 1 like 1.0.
@@ -324,12 +326,11 @@ fn hash(v: Value, seed: u64, depth: u32, inner: bool) -> u64 {
         Value::Big(s) => num::as_float(v).map_or_else(|| text(&s), float),
         Value::Float(f) => float(f),
         Value::Str(s) => text(&s),
-        // Many items may share a large member, which must not be read again for each.
-        Value::Array(s) if inner && s.len() > 32 => s.len() as u64,
-        Value::Object(s) if inner && s.len() > 32 => s.len() as u64,
         Value::Array(s) if depth > 0 => s.iter().fold(1, |h, v| (h ^ of(*v)).wrapping_mul(0x100_0000_01b3)),
         // In any order.
-        Value::Object(s) if depth > 0 => s.iter().fold(2, |h: u64, p| h.wrapping_add(of(p[0]) ^ of(p[1]) << 7)),
+        Value::Object(s) if depth > 0 => s
+            .iter()
+            .fold(2, |h: u64, p| h.wrapping_add((of(p[0]) << 32 | of(p[1])).wrapping_mul(0xbf58_476d_1ce4_e5b9))),
         _ => 3,
     };
     let n = (n ^ seed ^ n >> 32).wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -345,22 +346,30 @@ fn uniq<'a>(pairs: &[(Value<'a>, Value<'a>)], out: &mut List<Value<'a>>, r: &mut
     'depth: for depth in 1..=3 {
         table.fill((0, u32::MAX));
         while out.pop().is_some() {}
-        let mut same = 0;
+        // What goes beyond one look at every key counts for the limits.
+        let (mut same, mut work) = (0, 0);
         'next: for (n, (key, v)) in pairs.iter().enumerate() {
-            let h = hash(*key, seed, depth, false) as u32;
+            let mut looked = 0;
+            let h = hash(*key, seed, depth, false, &mut looked) as u32;
+            if depth > 1 {
+                work += looked;
+            }
             let mut i = h as usize & mask;
             while table[i].1 != u32::MAX {
                 if table[i].0 == h {
-                    if identical(pairs[table[i].1 as usize].0, *key) {
+                    let mut looked = 0;
+                    if identical_in(pairs[table[i].1 as usize].0, *key, &mut looked) {
                         continue 'next;
                     }
                     same += 1;
+                    work += looked;
                     if depth < 3 && same > pairs.len() {
                         continue 'depth;
                     }
-                    if r.limited && same % 4 == 0 {
-                        r.score(0, 1)?;
-                    }
+                }
+                if r.limited && work >= 16 {
+                    r.score(0, work / 16)?;
+                    work %= 16;
                 }
                 i = (i + 1) & mask;
             }

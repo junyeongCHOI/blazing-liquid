@@ -4,6 +4,7 @@ use crate::parse::{Body, Branch, Cmp, Cycle, Expr, Join, Key, Kind, Loop, Node, 
 use crate::value::{Arena, List, Mark, Object, Value, put, same};
 use crate::{Error, Options, Res, fail};
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
@@ -1065,33 +1066,69 @@ pub(crate) fn to_integer(v: Value) -> Res<i64> {
 
 /// Liquid's `==`.
 pub(crate) fn equal(a: Value, b: Value) -> bool {
+    equal_in(a, b, &mut 0)
+}
+/// `equal` that adds to `work` how much it looked at.
+fn equal_in(a: Value, b: Value, work: &mut u64) -> bool {
+    *work += 1;
     match (a, b) {
-        (Value::Str(a), Value::Str(b)) => same(&a, &b),
+        (Value::Str(a), Value::Str(b)) => {
+            *work += (a.len().min(b.len()) >> 6) as u64;
+            same(&a, &b)
+        }
         (Value::Int(a), Value::Int(b)) => a == b,
         (Value::Blank | Value::Empty, Value::Blank | Value::Empty) => false,
         (Value::Blank, v) | (v, Value::Blank) => v.is_blank(),
         (Value::Empty, v) | (v, Value::Empty) => v.is_empty(),
         (Value::Bool(a), Value::Bool(b)) => a == b,
-        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| equal(*a, *b)),
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len() && a.iter().all(|p| find_any(&b, p[0]).is_some_and(|v| equal(p[1], v)))
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| equal_in(*a, *b, work))
         }
+        (Value::Object(a), Value::Object(b)) => a.len() == b.len() && equal_members(&a, &b, work),
         (Value::Range(a), Value::Range(b)) => a == b,
         (Value::Scope(a), Value::Scope(b)) => a == b,
-        (Value::Host(..), _) | (_, Value::Host(..)) => equal(a.plain(), b.plain()),
+        (Value::Host(..), _) | (_, Value::Host(..)) => equal_in(a.plain(), b.plain(), work),
         (Value::Drop(a), Value::Drop(b)) => core::ptr::addr_eq(*a as *const dyn Object, *b as *const dyn Object),
         (a, b) => a.is_nil() && b.is_nil() || num::compare(a, b) == Some(Ordering::Equal),
     }
 }
+fn named<'a>(p: &[Value<'a>; 2]) -> Option<(&'a str, Value<'a>)> {
+    if let Value::Str(k) = p[0] { Some((k.get(), p[1])) } else { None }
+}
+/// Objects of the same size. Mostly their keys have the same order, too.
+fn equal_members(a: &[[Value; 2]], b: &[[Value; 2]], work: &mut u64) -> bool {
+    let mut index = BTreeMap::new();
+    a.iter().zip(b).all(|(p, q)| {
+        let found = match p[0] {
+            key if identical(q[0], key) => Some(q[1]),
+            Value::Str(key) if b.len() > 32 => {
+                if index.is_empty() {
+                    *work += b.len() as u64;
+                    // Of equal keys, the first one counts.
+                    index.extend(b.iter().rev().filter_map(named));
+                }
+                index.get(key.get()).copied()
+            }
+            key => {
+                *work += b.len() as u64;
+                find_any(b, key)
+            }
+        };
+        found.is_some_and(|v| equal_in(p[1], v, work))
+    })
+}
 /// Ruby's `eql?`: like `equal`, but 1 and 1.0 differ. Used for hash keys and `uniq`.
 pub(crate) fn identical(a: Value, b: Value) -> bool {
+    identical_in(a, b, &mut 0)
+}
+pub(crate) fn identical_in(a: Value, b: Value, work: &mut u64) -> bool {
     match (a, b) {
         (Value::Int(_) | Value::Big(_), Value::Float(_)) | (Value::Float(_), Value::Int(_) | Value::Big(_)) => false,
-        (Value::Host(..), _) | (_, Value::Host(..)) => identical(a.plain(), b.plain()),
+        (Value::Host(..), _) | (_, Value::Host(..)) => identical_in(a.plain(), b.plain(), work),
         (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| identical(*a, *b))
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| identical_in(*a, *b, work))
         }
-        (a, b) => equal(a, b),
+        (a, b) => equal_in(a, b, work),
     }
 }
 fn contains(a: Value, b: Value, arena: &Arena) -> bool {

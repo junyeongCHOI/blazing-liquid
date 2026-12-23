@@ -39,7 +39,7 @@ template.render({ products: [{ title: "모자" }] }); // <b>모자</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.1/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.2/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -112,10 +112,10 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
 | Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 180 KB |
-| Go 1.27 | 10.2 µs | | 694 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 183 KB |
+| Go 1.27 | 10.2 µs | | 697 KB |
 | Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 180 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 183 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
