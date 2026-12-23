@@ -38,7 +38,7 @@ template.render({ products: [{ title: "帽子" }] }); // <b>帽子</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.4/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.5/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -161,7 +161,7 @@ Node.js で大きな配列をループするテンプレートでは、WebAssemb
 
 ### ユーザーが書いたテンプレートをレンダリングしても安全ですか？
 
-テンプレートからコードを実行したり、ファイルを読み取ったりすることはできません。ただし、時間やメモリを大量に使う可能性があるため、必ず `limits` を指定してください。
+テンプレートからコードを実行したり、ファイルを読み取ったりすることはできません。ただし、時間やメモリを大量に使う可能性があるため、必ず `limits` を指定してください。フィルターが途中で読み取って生成する量は `filterScore`(Python では `filter_score`、Go では `FilterScore`)でしか制限されないため、これも指定してください。
 
 ### タイムゾーンに対応していますか？
 

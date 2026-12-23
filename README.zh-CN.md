@@ -38,7 +38,7 @@ template.render({ products: [{ title: "帽子" }] }); // <b>帽子</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.4/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.5/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -161,7 +161,7 @@ new Template("{% assign n = price | times: 2 %}{{ name }}: {{ n }}").variables()
 
 ### 渲染用户编写的模板安全吗？
 
-模板无法执行代码或读取文件，但可能消耗大量时间和内存，因此请务必设置 `limits`。
+模板无法执行代码或读取文件，但可能消耗大量时间和内存，因此请务必设置 `limits`，并包括 `filterScore`（Python 为 `filter_score`，Go 为 `FilterScore`）：过滤器在中途读取和生成的数据量只受它限制。
 
 ### 支持时区吗？
 

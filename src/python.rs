@@ -533,6 +533,7 @@ unsafe extern "C" fn render(this: Obj, args: Obj, kwargs: Obj) -> Obj {
                 ("assign_score", &mut l.assign_score),
                 ("cumulative_render_score", &mut l.cumulative_render_score),
                 ("cumulative_assign_score", &mut l.cumulative_assign_score),
+                ("filter_score", &mut l.filter_score),
             ] {
                 let k = string(name);
                 let v = PyDict_GetItemWithError(limits, k);

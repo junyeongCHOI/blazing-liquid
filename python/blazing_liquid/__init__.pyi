@@ -8,6 +8,7 @@ class Limits(TypedDict, total=False):
     assign_score: int
     cumulative_render_score: int
     cumulative_assign_score: int
+    filter_score: int
 
 @final
 class Partials:

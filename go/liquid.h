@@ -8,7 +8,8 @@ typedef struct bl_template bl_template;
 typedef struct bl_partials bl_partials;
 
 typedef struct {
-  uint64_t render_length, render_score, assign_score, cumulative_render_score, cumulative_assign_score;
+  uint64_t render_length, render_score, assign_score, cumulative_render_score, cumulative_assign_score,
+    filter_score;
 } bl_limits;
 
 // Asks for the property key[..len] of container id, or for the whole container if key is null.

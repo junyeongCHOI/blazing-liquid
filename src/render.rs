@@ -64,6 +64,8 @@ pub(crate) struct Render<'a> {
     pub room: usize,
     /// Render, assign, cumulative render, cumulative assign.
     scores: [u64; 4],
+    /// What is left of `Limits::filter_score`.
+    pub filter_score: u64,
     captured: Option<usize>,
     /// Where the text being rendered or captured starts in the output buffer.
     base: usize,
@@ -159,6 +161,7 @@ impl Template {
             limited: opts.limits != crate::Limits::NONE,
             room: usize::try_from(room).unwrap_or(usize::MAX),
             scores: [0; 4],
+            filter_score: l.filter_score,
             captured: None,
             base: start,
         };

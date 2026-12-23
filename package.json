@@ -1,6 +1,6 @@
 {
   "name": "blazing-liquid",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Fast Liquid template engine written in Rust, for Node.js, Bun, browsers, Python, Go and Rust",
   "keywords": ["liquid", "liquidjs", "shopify", "template", "template-engine", "templating", "rust", "wasm", "napi", "bun"],
   "homepage": "https://github.com/junyeongCHOI/blazing-liquid#readme",

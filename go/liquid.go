@@ -97,6 +97,8 @@ func (t *Template) Variables() []string {
 // Limits abort a render that exceeds them. Zero means unlimited.
 type Limits struct {
 	RenderLength, RenderScore, AssignScore, CumulativeRenderScore, CumulativeAssignScore uint64
+	// What filters may read and return during the whole render: bytes of text and items of arrays.
+	FilterScore uint64
 }
 
 // Options for a render. The zero value is ready to use.
@@ -140,7 +142,7 @@ func (s *session) render(t *Template, data any, o *Options) ([]byte, error) {
 	}
 	var limits *C.bl_limits
 	if o.Limits != (Limits{}) {
-		l := [5]uint64{o.Limits.RenderLength, o.Limits.RenderScore, o.Limits.AssignScore, o.Limits.CumulativeRenderScore, o.Limits.CumulativeAssignScore}
+		l := [6]uint64{o.Limits.RenderLength, o.Limits.RenderScore, o.Limits.AssignScore, o.Limits.CumulativeRenderScore, o.Limits.CumulativeAssignScore, o.Limits.FilterScore}
 		for i := range l {
 			if l[i] == 0 {
 				l[i] = math.MaxUint64

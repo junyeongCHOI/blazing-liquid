@@ -141,7 +141,7 @@ impl Default for Options<'_> {
     }
 }
 
-/// Resource limits, with the same accounting as Shopify/liquid.
+/// Resource limits. All but `filter_score` count like those of Shopify/liquid.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct Limits {
@@ -150,6 +150,8 @@ pub struct Limits {
     pub assign_score: u64,
     pub cumulative_render_score: u64,
     pub cumulative_assign_score: u64,
+    /// What filters may read and return during the whole render: bytes of text and items of arrays.
+    pub filter_score: u64,
 }
 impl Limits {
     pub const NONE: Limits = Limits {
@@ -158,6 +160,7 @@ impl Limits {
         assign_score: u64::MAX,
         cumulative_render_score: u64::MAX,
         cumulative_assign_score: u64::MAX,
+        filter_score: u64::MAX,
     };
 }
 

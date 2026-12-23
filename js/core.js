@@ -1,7 +1,14 @@
 // Data stays in JavaScript. While rendering, WebAssembly asks for the properties a template reads
 // and gets them as 16-byte values written directly into its memory (see `Value` in value.rs).
 const [NIL, BOOL, INT, FLOAT, STRING, ARRAY, OBJECT, BIG, HOST] = [1, 2, 3, 4, 5, 6, 7, 8, 14];
-const LIMITS = ["renderLength", "renderScore", "assignScore", "cumulativeRenderScore", "cumulativeAssignScore"];
+const LIMITS = [
+  "renderLength",
+  "renderScore",
+  "assignScore",
+  "cumulativeRenderScore",
+  "cumulativeAssignScore",
+  "filterScore",
+];
 
 /** Names are kept forever, so there is a limit for their number and length. */
 const MAX_NAMES = 1 << 16;
@@ -279,9 +286,10 @@ export function create(module, view = portable) {
         let at = 0;
         if (limits) {
           const all = bounds(limits);
-          at = reserve(40, 8);
-          words[(context >> 2) + 2] = at + 40;
-          const view = new BigUint64Array(wasm.memory.buffer, at, 5);
+          const size = 8 * all.length;
+          at = reserve(size, 8);
+          words[(context >> 2) + 2] = at + size;
+          const view = new BigUint64Array(wasm.memory.buffer, at, all.length);
           all.forEach((n, i) => (view[i] = n < 2 ** 64 ? BigInt(Math.floor(n)) : 2n ** 64n - 1n));
         }
         const partials = Partials.handle(this.#partials);

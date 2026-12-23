@@ -481,6 +481,7 @@ unsafe extern "C" fn render(e: Env, i: Info) -> Js {
                 &mut l.assign_score,
                 &mut l.cumulative_render_score,
                 &mut l.cumulative_assign_score,
+                &mut l.filter_score,
             ];
             for (i, l) in all.into_iter().enumerate() {
                 if let Some(v) = get(null_mut(), |v| napi_get_element(e, limits, i as u32, v)).and_then(number) {

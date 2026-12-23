@@ -191,10 +191,27 @@ pub(crate) fn last(v: Value) -> Value {
     }
 }
 
+/// How much a filter has to read of a value. Containers that are still with the host count once, until
+/// `items` loads them.
+fn weight(v: Value) -> u64 {
+    match v {
+        Value::Str(s) | Value::Big(s) => 1 + s.len() as u64,
+        Value::Array(s) => s.iter().fold(1, |n, v| n + weight(*v)),
+        Value::Object(s) => s.iter().flatten().fold(1, |n, v| n + weight(*v)),
+        _ => 1,
+    }
+}
+
 /// The elements array filters work on: arrays are flattened, scalars wrapped.
-fn items<'a>(v: Value<'a>, r: &Render<'a>) -> Res<&'a [Value<'a>]> {
+fn items<'a>(v: Value<'a>, r: &mut Render<'a>) -> Res<&'a [Value<'a>]> {
     let a = r.arena;
-    Ok(match if let Some(s) = v.elements() { Value::array(s) } else { v } {
+    let v = if let Some(s) = v.elements() {
+        r.spend(s.len() as u64)?;
+        Value::array(s)
+    } else {
+        v
+    };
+    Ok(match v {
         Value::Nil | Value::Undefined => &[],
         Value::Array(s) if !s.iter().any(|v| matches!(v, Value::Array(_) | Value::Host(true, ..))) => s.get(),
         Value::Array(s) => {
@@ -215,6 +232,7 @@ fn items<'a>(v: Value<'a>, r: &Render<'a>) -> Res<&'a [Value<'a>]> {
             if n as usize > r.room {
                 return exhausted();
             }
+            r.spend(n as u64)?;
             let out = a.fill(n as usize, Value::Nil);
             out.iter_mut().zip(ends[0]..).for_each(|(o, i)| *o = Value::Int(i));
             out
@@ -604,9 +622,39 @@ fn domain<T>(f: f64) -> Res<T> {
 }
 
 impl<'a> Render<'a> {
+    /// Counts `n` towards `Limits::filter_score`.
+    fn spend(&mut self, n: u64) -> Res<()> {
+        if self.filter_score == u64::MAX {
+            return Ok(());
+        }
+        let Some(left) = self.filter_score.checked_sub(n) else { return exhausted() };
+        self.filter_score = left;
+        Ok(())
+    }
+
+    /// Applies one filter within the limits; see `apply`.
+    pub fn filter(
+        &mut self,
+        id: Id,
+        v: Value<'a>,
+        args: &[Value<'a>],
+        hint: Option<&AtomicU32>,
+        last: bool,
+        out: &mut Vec<u8>,
+    ) -> Res<Value<'a>> {
+        if self.filter_score == u64::MAX {
+            return self.apply(id, v, args, hint, last, out);
+        }
+        self.spend(args.iter().fold(weight(v), |n, v| n + weight(*v)))?;
+        let from = out.len();
+        let r = self.apply(id, v, args, hint, last, out)?;
+        self.spend(if let Value::Undefined = r { (out.len() - from) as u64 } else { weight(r) })?;
+        Ok(r)
+    }
+
     /// Applies one filter. Text results are appended to `out` and signalled by `Undefined`; any
     /// other result is returned with `out` untouched. `last` means `out` is the final output.
-    pub fn filter(
+    fn apply(
         &mut self,
         id: Id,
         v: Value<'a>,
@@ -618,7 +666,7 @@ impl<'a> Render<'a> {
         let a = self.arena;
         let arg = |i: usize| args.get(i).copied().unwrap_or(Value::Nil);
         let (x, y) = (arg(0), arg(1));
-        let max = out.len().saturating_add(self.room);
+        let max = out.len().saturating_add(self.room.min(usize::try_from(self.filter_score).unwrap_or(usize::MAX)));
         let input = || text(v, a);
         match id {
             // ---- numbers ----

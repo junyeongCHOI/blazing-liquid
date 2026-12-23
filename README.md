@@ -38,7 +38,7 @@ This works right away through WebAssembly. For the faster native addon, clone th
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.4/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.5/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -161,7 +161,7 @@ Yes, if you use standard tags and filters. The API is different, and custom tags
 
 ### Is it safe for templates written by users?
 
-Templates cannot run code or read files. They can still use a lot of time and memory, so always set `limits`.
+Templates cannot run code or read files. They can still use a lot of time and memory, so always set `limits`, including `filterScore` (`filter_score` in Python, `FilterScore` in Go): what filters read and return on the way counts only there.
 
 ### Does it handle time zones?
 

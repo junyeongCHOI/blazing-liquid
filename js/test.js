@@ -85,6 +85,14 @@ for (const backend of [native, wasm]) {
     for (const l of [NaN, "", "1k", -1, {}]) assert.throws(() => text({ renderLength: l }), TypeError);
   });
 
+  test("filters work within their limit", () => {
+    const text = (source, filterScore) => render(source, { a: ["b", "a"] }, { limits: { filterScore } });
+    assert.equal(text("{{ (1..1000) | reverse | first }}", 10_000), "1000");
+    assert.match(text("{{ (1..1000) | reverse | first }}", 1000), /Memory limits exceeded/);
+    assert.equal(text("{{ a | sort | join }}", 100), "a b");
+    assert.match(text("{{ a | sort | join }}", 8), /Memory limits exceeded/);
+  });
+
   test("limits do not load what is only assigned", () => {
     const a = { name: "n", get other() { throw new Error("read"); } };
     a.self = a;

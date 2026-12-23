@@ -12,6 +12,8 @@ export interface Limits {
   assignScore?: number;
   cumulativeRenderScore?: number;
   cumulativeAssignScore?: number;
+  /** What filters may read and return during the whole render: bytes of text and items of arrays. */
+  filterScore?: number;
 }
 export interface RenderOptions {
   /** Throw the first render error instead of writing it into the output. */

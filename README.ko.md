@@ -38,7 +38,7 @@ template.render({ products: [{ title: "모자" }] }); // <b>모자</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.4/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.5/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -161,7 +161,7 @@ Node.js에서 큰 배열을 순회하는 템플릿은 WebAssembly가 더 빠를 
 
 ### 사용자가 작성한 템플릿을 렌더해도 안전한가요?
 
-템플릿은 코드를 실행하거나 파일을 읽을 수 없습니다. 다만 시간과 메모리를 많이 쓸 수는 있으니 `limits`를 꼭 지정하세요.
+템플릿은 코드를 실행하거나 파일을 읽을 수 없습니다. 다만 시간과 메모리를 많이 쓸 수는 있으니 `limits`를 꼭 지정하세요. 필터가 중간에 읽고 만드는 양은 `filterScore`(Python은 `filter_score`, Go는 `FilterScore`)로만 제한되므로 함께 지정해야 합니다.
 
 ### 시간대를 지원하나요?
 

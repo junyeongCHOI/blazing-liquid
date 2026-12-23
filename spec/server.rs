@@ -181,6 +181,7 @@ fn main() {
                         assign_score: limit("assign_score_limit"),
                         cumulative_render_score: limit("cumulative_render_score_limit"),
                         cumulative_assign_score: limit("cumulative_assign_score_limit"),
+                        filter_score: u64::MAX,
                     },
                 };
                 let env = import(get(params, "environment"), &arena);

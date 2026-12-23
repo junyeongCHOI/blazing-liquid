@@ -8,6 +8,7 @@ const LIMITS: Limits = Limits {
     assign_score: 100_000,
     cumulative_render_score: 100_000,
     cumulative_assign_score: 100_000,
+    filter_score: u64::MAX,
 };
 fn render(source: &str, data: &str, opts: &Options) -> String {
     let arena = Arena::new();
@@ -110,6 +111,48 @@ fn limits_apply_before_the_work_is_done() {
     let small = Options { limits: Limits { render_length: 100, ..Limits::NONE }, ..Default::default() };
     let s = "{% assign x = 'a' | replace: 'a', 'aaaaaaaaaa' | replace: 'a', 'bbbbbbbbbbbbbbbbbbbb' %}{{ x | size }}";
     assert_eq!(render(s, "{}", &small), "200");
+}
+
+#[test]
+fn filters_work_within_their_limit() {
+    let limits = Limits {
+        render_length: 8000,
+        render_score: 1000,
+        assign_score: 8000,
+        cumulative_render_score: 1000,
+        cumulative_assign_score: 8000,
+        filter_score: 50_000,
+    };
+    let opts = Options { limits, ..Default::default() };
+    let many = |s: &str| format!("{{% for i in (1..450) %}}{s}{{% endfor %}}x");
+    let times = |s: &str, n| s.repeat(n);
+    let text = "{% assign s = 'aB, ' %}{% for i in (1..9) %}{% assign s = s | append: s %}{% endfor %}";
+    let digits = "{% assign n = 9999999999999999999 %}{% for i in (1..200) %}{% assign n = n | times: n %}{% endfor %}";
+    for (name, s) in [
+        ("sort a range", many("{% assign z = (1..65536) | sort | size %}")),
+        ("sort over and over", many(&format!("{{{{ (1..65000) {}| size }}}}", times("| sort_natural ", 100)))),
+        ("reverse", many(&format!("{{{{ (1..8000) {}| size }}}}", times("| reverse ", 100)))),
+        ("text", format!("{text}{}", many(&format!("{{{{ s {}| size }}}}", times("| upcase | url_encode ", 40))))),
+        ("text of an array", format!("{text}{}", many("{% assign a = s | split: '~' %}{{ a | concat: a | concat: a | join | size }}"))),
+        ("long numbers", digits.to_string()),
+        ("wide dates", many("{{ 'now' | date: '%1000Y%1000Y%1000Y%1000Y%1000Y%1000Y%1000Y' | size }}")),
+    ] {
+        let mut arena = Arena::new();
+        let t = Template::parse(&s).unwrap();
+        let start = Instant::now();
+        let out = t.render(&arena, arena.json("{}").unwrap(), &opts).unwrap();
+        assert!(out.contains("Memory limits exceeded"), "{name}: {out:.200}");
+        let bound = if cfg!(debug_assertions) { 500 } else { 50 };
+        assert!(start.elapsed() < Duration::from_millis(bound), "{name}: {:?}", start.elapsed());
+        arena.reset();
+    }
+    // Counts what is read and returned: 1 + 3 bytes and 1 for the argument, then 1 + 3.
+    let of = |n| Options { limits: Limits { filter_score: n, ..Limits::NONE }, ..Default::default() };
+    assert_eq!(render("{{ 'abc' | slice: 0, 3 }}", "{}", &of(10)), "abc");
+    assert!(render("{{ 'abc' | slice: 0, 3 }}", "{}", &of(9)).contains("Memory limits exceeded"));
+    // Data that stays with the host counts once it is loaded.
+    let ordinary = "{{ 이름 | default: '고객' }}님 {% assign x = 목록 | split: ',' %}{{ x | sort | join: ', ' }}";
+    assert_eq!(render(ordinary, r#"{"목록": "나,가,다"}"#, &opts), "고객님 가, 나, 다");
 }
 
 #[test]
