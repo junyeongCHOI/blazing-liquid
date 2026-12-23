@@ -133,7 +133,10 @@ fn filters_work_within_their_limit() {
         ("sort over and over", many(&format!("{{{{ (1..65000) {}| size }}}}", times("| sort_natural ", 100)))),
         ("reverse", many(&format!("{{{{ (1..8000) {}| size }}}}", times("| reverse ", 100)))),
         ("text", format!("{text}{}", many(&format!("{{{{ s {}| size }}}}", times("| upcase | url_encode ", 40))))),
-        ("text of an array", format!("{text}{}", many("{% assign a = s | split: '~' %}{{ a | concat: a | concat: a | join | size }}"))),
+        (
+            "text of an array",
+            format!("{text}{}", many("{% assign a = s | split: '~' %}{{ a | concat: a | concat: a | join | size }}")),
+        ),
         ("long numbers", digits.to_string()),
         ("wide dates", many("{{ 'now' | date: '%1000Y%1000Y%1000Y%1000Y%1000Y%1000Y%1000Y' | size }}")),
     ] {
@@ -203,6 +206,40 @@ fn uniq_compares_little() {
     );
     let source = "{% if a == b %}same{% endif %}{% if a != c %} other{% endif %}";
     assert_eq!(quick("reverse", || render(source, &two, &Options::default())), "same other");
+    // The same values under other keys.
+    let permuted = |mut i: usize| {
+        let mut left: Vec<usize> = (0..8).collect();
+        let all: Vec<String> = (1..=8)
+            .rev()
+            .map(|n| {
+                let v = left.remove(i % n);
+                i /= n;
+                format!(r#""k{n}": {v}"#)
+            })
+            .collect();
+        format!("{{{}}}", all.join(","))
+    };
+    for down in [false, true] {
+        let list: Vec<String> =
+            (0..40_000).map(|i| if down { format!(r#"{{"d": {}}}"#, permuted(i)) } else { permuted(i) }).collect();
+        let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));
+        let opts = Options { limits: LIMITS, ..Default::default() };
+        if !down {
+            assert_eq!(quick("permuted", || render("{{ a | uniq | size }}", &nested, &opts)), "40000");
+        }
+        assert_eq!(quick("permuted", || render("{{ a | uniq | size }}", &nested, &Options::default())), "40000");
+    }
+    // Limits also count large keys that are equal.
+    let list = vec![member(1, 5000, false); 400];
+    let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));
+    let opts = Options { limits: LIMITS, ..Default::default() };
+    assert!(quick("equal", || render("{{ a | uniq | size }}", &nested, &opts)).contains("Memory limits exceeded"));
+    // `filter_score` alone does, too, for what `uniq` compares beyond its input.
+    let deep: Vec<String> = (0..5000).map(|i| format!(r#"[{{"a": {{"b": {{"c": {{"id": {i}}}}}}}}}]"#)).collect();
+    let deep = format!(r#"{{"a": [{}]}}"#, deep.join(","));
+    let opts = Options { limits: Limits { filter_score: 1_000_000, ..Limits::NONE }, ..Default::default() };
+    assert_eq!(render("{{ a | reverse | size }}", &deep, &opts), "5000");
+    assert!(quick("compared", || render("{{ a | uniq | size }}", &deep, &opts)).contains("Memory limits exceeded"));
     // Beyond what the hash looks at, limits end the search.
     let list: Vec<String> = (0..20_000).map(|i| format!(r#"[{{"a": {{"b": {{"c": {{"id": {i}}}}}}}}}]"#)).collect();
     let nested = format!(r#"{{"a": [{}]}}"#, list.join(","));

@@ -1095,26 +1095,32 @@ fn equal_in(a: Value, b: Value, work: &mut u64) -> bool {
         (a, b) => a.is_nil() && b.is_nil() || num::compare(a, b) == Some(Ordering::Equal),
     }
 }
-fn named<'a>(p: &[Value<'a>; 2]) -> Option<(&'a str, Value<'a>)> {
-    if let Value::Str(k) = p[0] { Some((k.get(), p[1])) } else { None }
-}
 /// Objects of the same size. Mostly their keys have the same order, too.
 fn equal_members(a: &[[Value; 2]], b: &[[Value; 2]], work: &mut u64) -> bool {
+    /// Tells keys apart like `identical`, for the types that most keys have.
+    fn sortable<'a>(key: Value<'a>) -> Option<(i64, &'a str)> {
+        match key {
+            Value::Int(i) => Some((i, "")),
+            // Without the empty text, no text is the same as an integer.
+            Value::Str(s) if !s.is_empty() => Some((0, s.get())),
+            _ => None,
+        }
+    }
     let mut index = BTreeMap::new();
     a.iter().zip(b).all(|(p, q)| {
-        let found = match p[0] {
-            key if identical(q[0], key) => Some(q[1]),
-            Value::Str(key) if b.len() > 32 => {
+        let found = match sortable(p[0]) {
+            _ if identical(q[0], p[0]) => Some(q[1]),
+            Some(key) if b.len() > 32 => {
                 if index.is_empty() {
                     *work += b.len() as u64;
                     // Of equal keys, the first one counts.
-                    index.extend(b.iter().rev().filter_map(named));
+                    index.extend(b.iter().rev().filter_map(|p| Some((sortable(p[0])?, p[1]))));
                 }
-                index.get(key.get()).copied()
+                index.get(&key).copied()
             }
-            key => {
+            _ => {
                 *work += b.len() as u64;
-                find_any(b, key)
+                find_any(b, p[0])
             }
         };
         found.is_some_and(|v| equal_in(p[1], v, work))

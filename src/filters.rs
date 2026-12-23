@@ -3,7 +3,7 @@ use crate::num::{self, Num, Op, to_num};
 use crate::render::{
     Render, at, equal, exhausted, find, find_any, identical_in, range_len, size, text, to_integer, write_text,
 };
-use crate::value::{List, Value, put, same};
+use crate::value::{List, Object, Value, put, same};
 use crate::{Error, Res, cat, date::Time, fail, is_space, is_strippable};
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -339,6 +339,11 @@ fn order(a: Value, b: Value) -> Option<Ordering> {
 fn hash(v: Value, seed: u64, depth: u32, inner: bool, work: &mut u64) -> u64 {
     let text = |s: &str| s.bytes().fold(seed, |h, c| (h ^ c as u64).wrapping_mul(0x100_0000_01b3));
     let float = |f: f64| (f + 0.0).to_bits();
+    let mix = |n: u64| {
+        let n = (n ^ seed ^ n >> 32).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let n = (n ^ n >> 29).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        n ^ n >> 32
+    };
     let v = if depth > 0 { v.plain() } else { v };
     *work += if let Value::Str(s) | Value::Big(s) = v { 1 + (s.len() >> 3) as u64 } else { 1 };
     let mut of = |v: Value| hash(v, seed, depth - 1, true, work);
@@ -351,54 +356,60 @@ fn hash(v: Value, seed: u64, depth: u32, inner: bool, work: &mut u64) -> u64 {
         Value::Float(f) => float(f),
         Value::Str(s) => text(&s),
         Value::Array(s) if depth > 0 => s.iter().fold(1, |h, v| (h ^ of(*v)).wrapping_mul(0x100_0000_01b3)),
-        // In any order.
-        Value::Object(s) if depth > 0 => s
-            .iter()
-            .fold(2, |h: u64, p| h.wrapping_add((of(p[0]) << 32 | of(p[1])).wrapping_mul(0xbf58_476d_1ce4_e5b9))),
+        // In any order. Each pair is mixed before it is added, or else the sum would be the same
+        // when values change places.
+        Value::Object(s) if depth > 0 => s.iter().fold(2, |h: u64, p| h.wrapping_add(mix(of(p[0]) << 32 | of(p[1])))),
+        Value::Range(r) => mix(r[0] as u64) ^ r[1] as u64,
+        Value::Drop(d) => (*d as *const dyn Object).addr() as u64,
         _ => 3,
     };
-    let n = (n ^ seed ^ n >> 32).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    (n ^ n >> 29).wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 32
+    mix(n) & 0xffff_ffff
 }
 /// Keeps the first of each group of equal keys.
-fn uniq<'a>(pairs: &[(Value<'a>, Value<'a>)], out: &mut List<Value<'a>>, r: &mut Render<'a>) -> Res<()> {
+fn uniq<'a>(pairs: &mut [(Value<'a>, Value<'a>)], out: &mut List<Value<'a>>, r: &mut Render<'a>) -> Res<()> {
     // Different each time, so that nobody can prepare keys with equal hashes.
     let seed = (pairs.as_ptr() as u64 ^ r.opts.now as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let mask = (pairs.len() * 2).next_power_of_two() - 1;
     let table = r.arena.fill(mask + 1, (0, u32::MAX));
+    // What goes beyond one look at small keys counts for the limits.
+    let mut work = 0;
+    let mut charge = |more: u64| {
+        r.spend(more)?;
+        work += more;
+        let score = work / 16;
+        work %= 16;
+        if r.limited && score > 0 { r.score(0, score) } else { Ok(()) }
+    };
     // Reading nested containers from the host takes time, so that has to wait until it is needed.
     'depth: for depth in 1..=3 {
         table.fill((0, u32::MAX));
         while out.pop().is_some() {}
-        // What goes beyond one look at every key counts for the limits.
-        let (mut same, mut work) = (0, 0);
-        'next: for (n, (key, v)) in pairs.iter().enumerate() {
+        let mut same = 0;
+        'next: for n in 0..pairs.len() {
+            // Loads each key only when the ones before it have been charged.
+            let (key, v) = (pairs[n].0.plain(), pairs[n].1);
+            pairs[n].0 = key;
             let mut looked = 0;
-            let h = hash(*key, seed, depth, false, &mut looked) as u32;
-            if depth > 1 {
-                work += looked;
-            }
+            let h = hash(key, seed, depth, false, &mut looked) as u32;
+            charge(if depth > 1 { looked } else { looked.saturating_sub(64) })?;
             let mut i = h as usize & mask;
             while table[i].1 != u32::MAX {
                 if table[i].0 == h {
                     let mut looked = 0;
-                    if identical_in(pairs[table[i].1 as usize].0, *key, &mut looked) {
+                    let found = identical_in(pairs[table[i].1 as usize].0, key, &mut looked);
+                    charge(if found { looked.saturating_sub(64) } else { looked })?;
+                    if found {
                         continue 'next;
                     }
                     same += 1;
-                    work += looked;
                     if depth < 3 && same > pairs.len() {
                         continue 'depth;
                     }
                 }
-                if r.limited && work >= 16 {
-                    r.score(0, work / 16)?;
-                    work %= 16;
-                }
                 i = (i + 1) & mask;
             }
             table[i] = (h, n as u32);
-            out.push(*v);
+            out.push(v);
         }
         break;
     }
@@ -847,9 +858,9 @@ impl<'a> Render<'a> {
                 for v in s {
                     let key = if x.is_nil() { Some(*v) } else { prop(*v, x, hint, self)? };
                     let Some(key) = key else { return Ok(Value::Nil) };
-                    pairs.push((key.prim(a).plain(), *v));
+                    pairs.push((key.prim(a), *v));
                 }
-                uniq(&pairs, &mut out, self)?;
+                uniq(&mut pairs, &mut out, self)?;
                 // SAFETY: only `out`, which is older and large enough, is still needed.
                 unsafe { a.rewind(mark) };
                 return Ok(Value::array(out.done()));

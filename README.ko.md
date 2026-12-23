@@ -38,7 +38,7 @@ template.render({ products: [{ title: "모자" }] }); // <b>모자</b>
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.6/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.1.0/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -119,12 +119,12 @@ new Template("{% assign n = price | times: 2 %}{{ name }}: {{ n }}").variables()
 | | 렌더 | 파싱 | 바이너리 |
 | --- | ---: | ---: | ---: |
 | Rust | 4.0 µs | 7.3 µs | |
-| Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
-| Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 193 KB |
-| Go 1.27 | 10.2 µs | | 710 KB |
-| Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 193 KB |
+| Python 3.14 | 6.7 µs | 7.5 µs | 269 KB |
+| Bun 1.4 | 9.3 µs | 9.2 µs | 285 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 195 KB |
+| Go 1.27 | 10.2 µs | | 712 KB |
+| Node.js 22 | 11.6 µs | 9.1 µs | 285 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 195 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 
