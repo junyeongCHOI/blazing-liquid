@@ -1,0 +1,18 @@
+[
+  ["plain text", []],
+  ["{{ 이름 }}님, 쿠폰 {{ 쿠폰 }} {{ 이름 | upcase }}", ["이름", "쿠폰"]],
+  ["{{ a.b[c].d }} {{ e | default: f, allow_false: g }} {{ h | nope: i }}", ["a", "c", "e", "f", "g", "h", "i"]],
+  ["{{ 'a' }} {{ 1 }} {{ nil }} {{ true }} {{ blank }} {{ (a..b) }} {% raw %}{{ c }}{% endraw %}", ["a", "b"]],
+  ["{% if a > b and c %}{{ d }}{% elsif e contains f %}{% else %}{{ g }}{% endif %}{% unless h %}{{ i }}{% endunless %}", ["a", "b", "c", "d", "e", "f", "g", "h", "i"]],
+  ["{% case a %}{% when b, c or 'x' %}{{ d }}{% else %}{{ e }}{% endcase %}", ["a", "b", "d", "c", "e"]],
+  ["{% assign x = y %}{{ x }}{% capture z %}{{ w }}{% endcapture %}{{ z }}{% increment n %}{{ n }}", ["y", "w"]],
+  ["{{ x }}{% assign x = x %}{{ x }}", ["x"]],
+  ["{% if a %}{% assign x = 1 %}{{ x }}{% endif %}{% assign y = 1 %}{% if a %}{% assign y = 2 %}{% endif %}{{ y }}", ["a"]],
+  ["{% if a %}{% assign x = 1 %}{% endif %}{{ x }}", ["a", "x"]],
+  ["{% for i in list limit: n offset: m %}{{ i.name }}{{ forloop.index }}{{ j }}{% else %}{{ i }}{% endfor %}{{ forloop }}", ["list", "m", "n", "j", "i", "forloop"]],
+  ["{% for i in a offset: continue %}{% endfor %}{% tablerow t in b cols: c %}{{ t }}{{ tablerowloop.col }}{% endtablerow %}", ["a", "b", "c"]],
+  ["{% cycle g: a, 'b' %}{% ifchanged %}{{ c }}{% endifchanged %}{% liquid echo d %}{% comment %}{{ e }}{% endcomment %}", ["g", "a", "c", "d"]],
+  ["{% render 'p' with a as b, c: d %}{% include e, f: g %}", ["a", "d", "e", "g"]],
+  ["{{ self['a b'] }}{{ self.c }}{{ self.self.d.e }}{{ self[0] }}", ["a b", "c", "d"]],
+  ["{{ self[a] }}{% assign self = b %}{{ self.c }}", ["self", "a", "b"]]
+]

@@ -75,6 +75,9 @@ unsafe extern "C" {
     fn PyUnicode_AsEncodedString(o: Obj, encoding: *const c_char, errors: *const c_char) -> Obj;
     fn PyUnicode_InternInPlace(o: *mut Obj);
     fn PyBytes_AsStringAndSize(o: Obj, s: *mut *const u8, n: *mut isize) -> c_int;
+    fn PyList_New(n: isize) -> Obj;
+    /// Takes over the reference to `v`.
+    fn PyList_SetItem(o: Obj, i: isize, v: Obj) -> c_int;
     fn PyList_Size(o: Obj) -> isize;
     fn PyList_GetItem(o: Obj, i: isize) -> Obj;
     fn PyTuple_Size(o: Obj) -> isize;
@@ -483,6 +486,24 @@ unsafe extern "C" fn partials_free(o: Obj) {
     }
 }
 
+unsafe extern "C" fn variables(this: Obj, _: Obj) -> Obj {
+    unsafe {
+        let names = (*((*(this as *mut Instance)).inner as *const Template)).variables();
+        let list = PyList_New(names.len() as isize);
+        if list.is_null() {
+            return list;
+        }
+        for (i, name) in names.into_iter().enumerate() {
+            let name = PyUnicode_FromStringAndSize(name.as_ptr(), name.len() as isize);
+            if name.is_null() {
+                Py_DecRef(list);
+                return null_mut();
+            }
+            PyList_SetItem(list, i as isize, name);
+        }
+        list
+    }
+}
 unsafe extern "C" fn render(this: Obj, args: Obj, kwargs: Obj) -> Obj {
     unsafe {
         let s = state();
@@ -587,7 +608,7 @@ unsafe extern "C" fn render(this: Obj, args: Obj, kwargs: Obj) -> Obj {
 unsafe extern "C" fn PyInit__native() -> Obj {
     struct Tables {
         def: ModuleDef,
-        methods: [MethodDef; 2],
+        methods: [MethodDef; 3],
     }
     const END: MethodDef = MethodDef { name: null(), call: None, flags: 0, doc: null() };
     static TABLES: Global<Tables> = Global(UnsafeCell::new(Tables {
@@ -605,6 +626,13 @@ unsafe extern "C" fn PyInit__native() -> Obj {
                 call: Some(render),
                 flags: 3, // METH_VARARGS | METH_KEYWORDS
                 doc: c"render($self, data=None, *, strict=False, now=None, utc_offset=0, limits=None)\n--\n\n".as_ptr(),
+            },
+            MethodDef {
+                name: c"variables".as_ptr(),
+                // SAFETY: Python passes two arguments to functions with these flags.
+                call: Some(unsafe { core::mem::transmute::<unsafe extern "C" fn(Obj, Obj) -> Obj, Method>(variables) }),
+                flags: 4, // METH_NOARGS
+                doc: c"variables($self)\n--\n\n".as_ptr(),
             },
             END,
         ],

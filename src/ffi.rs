@@ -277,6 +277,18 @@ pub unsafe extern "C" fn bl_parse(c: *mut Ctx, src: *const u8, len: usize) -> *m
         }
     }
 }
+/// Puts `Template::variables` into the buffer: for each its length, as 4 bytes in little-endian
+/// order, and its name.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bl_variables(c: *mut Ctx, t: *const Template) {
+    let c = unsafe { &mut *c };
+    c.out.clear();
+    for name in unsafe { &*t }.variables() {
+        c.out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        c.out.extend_from_slice(name.as_bytes());
+    }
+    c.show();
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bl_template_drop(t: *mut Template) {
     drop(unsafe { Box::from_raw(t) });

@@ -29,6 +29,7 @@ mod render;
 #[cfg(feature = "runtime")]
 mod runtime;
 mod value;
+mod variables;
 
 use alloc::boxed::Box;
 use alloc::string::String;

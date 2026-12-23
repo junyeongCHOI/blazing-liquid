@@ -27,6 +27,12 @@ export class Template {
   /** Throws a `LiquidError` if `source` is invalid. */
   constructor(source: string, partials?: Partials);
   /**
+   * The variables that the template may read from its data, each once, in order of appearance.
+   * Those it always sets before it reads them are left out, and partials are not looked into.
+   * `self` stands for any variable, as in `{{ self[name] }}`.
+   */
+  variables(): string[];
+  /**
    * Only the properties that the template reads are looked up. Values follow `JSON.stringify`:
    * `toJSON` is honoured, functions and `undefined` are ignored.
    */

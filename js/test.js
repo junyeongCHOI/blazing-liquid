@@ -4,6 +4,14 @@ import { test as add } from "node:test";
 import { native, wasm } from "./backends.js";
 import { LiquidError } from "./node.js";
 
+add("both package.json files describe the same package", () => {
+  const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
+  const inner = read("./package.json");
+  const at = (v) => (typeof v === "string" ? v.replace("./", "./js/") : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, at(x)])));
+  const { version, exports, types } = read("../package.json");
+  assert.deepEqual({ version, exports, types }, { version: inner.version, exports: at(inner.exports), types: at(inner.types) });
+});
+
 for (const backend of [native, wasm]) {
   const { Partials, Template } = backend();
   const test = (name, f) => add(`${backend.name}: ${name}`, f);
@@ -16,6 +24,13 @@ for (const backend of [native, wasm]) {
       for (let i = 0; i < 2; i++) assert.equal(t.render(c.data, { now: 1704067318000 }), c.output);
     });
   }
+
+  test("variables", () => {
+    for (const [source, names] of JSON.parse(readFileSync(new URL("../tests/variables.json", import.meta.url))))
+      assert.deepEqual(new Template(source).variables(), names, source);
+    const name = "가".repeat(100000);
+    assert.deepEqual(new Template(`{{ ${name} }}`).variables(), [name]);
+  });
 
   test("JavaScript values", () => {
     const data = {

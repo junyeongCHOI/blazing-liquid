@@ -15,12 +15,15 @@ package liquid
 // #cgo nocallback bl_parse
 // #cgo noescape bl_partials_add
 // #cgo nocallback bl_partials_add
+// #cgo noescape bl_variables
+// #cgo nocallback bl_variables
 // #cgo noescape bl_render
 // int32_t blazingLiquidAsk(uintptr_t, uint32_t, char *, size_t, void *);
 // static bl_ctx *new_ctx(uintptr_t user) { return bl_new((bl_ask)blazingLiquidAsk, user); }
 import "C"
 
 import (
+	"encoding/binary"
 	"errors"
 	"math"
 	"runtime"
@@ -72,6 +75,23 @@ func Parse(source string, partials *Partials) (*Template, error) {
 	t := &Template{c, partials}
 	runtime.AddCleanup(t, func(c *C.bl_template) { C.bl_template_drop(c) }, c)
 	return t, nil
+}
+
+// Variables returns the names of the variables that the template may read from its data, each once,
+// in order of appearance. Those it always sets before it reads them are left out, and partials are
+// not looked into. The name self stands for any variable, as in {{ self[name] }}.
+func (t *Template) Variables() []string {
+	s := acquire()
+	defer s.release()
+	C.bl_variables(s.c, t.c)
+	runtime.KeepAlive(t)
+	var names []string
+	for b := s.result(); len(b) > 0; {
+		n := 4 + int(binary.LittleEndian.Uint32(b))
+		names = append(names, string(b[4:n]))
+		b = b[n:]
+	}
+	return names
 }
 
 // Limits abort a render that exceeds them. Zero means unlimited.

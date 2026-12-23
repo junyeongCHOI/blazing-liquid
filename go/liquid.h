@@ -25,5 +25,7 @@ void bl_partials_drop(bl_partials *);
 int32_t bl_partials_add(bl_ctx *, bl_partials *, const char *name, size_t name_len, const char *source, size_t len);
 bl_template *bl_parse(bl_ctx *, const char *source, size_t len);
 void bl_template_drop(bl_template *);
+// Puts the names of the variables into the buffer, each after its length as 4 bytes, little-endian.
+void bl_variables(bl_ctx *, const bl_template *);
 int32_t bl_render(bl_ctx *, const bl_template *, const bl_partials *, int32_t strict, double now, int32_t utc_offset,
                   const bl_limits *);

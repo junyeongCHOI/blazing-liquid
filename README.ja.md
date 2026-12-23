@@ -20,8 +20,7 @@ npm、PyPI、crates.io にはまだ公開していないため、以下のコマ
 ### Node.js と Bun
 
 ```bash
-git clone https://github.com/junyeongCHOI/blazing-liquid
-npm install ./blazing-liquid/js
+npm install github:junyeongCHOI/blazing-liquid
 ```
 
 ```js
@@ -33,13 +32,13 @@ const template = new Template("{% render 'card' for products as product %}", par
 template.render({ products: [{ title: "帽子" }] }); // <b>帽子</b>
 ```
 
-インストールすると、すぐに WebAssembly で動作します。より高速なネイティブアドオンを使うには、クローンしたリポジトリで `scripts/node.sh` を実行してください。Rust が必要です。ビルドしたアドオンは自動で読み込まれます。値は `JSON.stringify` と同じ規則で読み取ります。
+インストールすると、すぐに WebAssembly で動作します。より高速なネイティブアドオンを使うには、リポジトリをクローンして `scripts/node.sh` を実行し（Rust が必要です）、`npm install ./blazing-liquid` でインストールしてください。ビルドしたアドオンは自動で読み込まれます。値は `JSON.stringify` と同じ規則で読み取ります。
 
 ### ブラウザ
 
 ```html
 <script type="module">
-  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.3/js/browser.js";
+  import { Template } from "https://cdn.jsdelivr.net/gh/junyeongCHOI/blazing-liquid@v1.0.4/js/browser.js";
 
   document.body.textContent = new Template("Hello {{ name }}!").render({ name: "Liquid" });
 </script>
@@ -96,6 +95,16 @@ let data = arena.json(r#"{"name": "world"}"#).expect("valid JSON");
 template.render(&arena, data, &Options::default())?; // Hello WORLD!
 ```
 
+### テンプレートの変数一覧
+
+`template.variables()`（Go では `template.Variables()`）は、テンプレートがデータから読み取る可能性のある変数の名前を返します。レンダリング前のデータの確認などに使えます。
+
+```js
+new Template("{% assign n = price | times: 2 %}{{ name }}: {{ n }}").variables(); // ["price", "name"]
+```
+
+テンプレートが必ず先に値を設定する変数は含まれず、パーシャルの中は調べません。一覧の `self` は、`{{ self[name] }}` のように任意の変数を読み取りうることを表します。
+
 ### レンダリングオプション
 
 | JavaScript | Python | Go | |
@@ -112,10 +121,10 @@ template.render(&arena, data, &Options::default())?; // Hello WORLD!
 | Rust | 4.0 µs | 7.3 µs | |
 | Python 3.14 | 6.7 µs | 7.5 µs | 252 KB |
 | Bun 1.4 | 9.3 µs | 9.2 µs | 268 KB |
-| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 188 KB |
-| Go 1.27 | 10.2 µs | | 703 KB |
+| Bun 1.4, WebAssembly | 11.3 µs | 11.5 µs | 193 KB |
+| Go 1.27 | 10.2 µs | | 710 KB |
 | Node.js 22 | 11.6 µs | 9.1 µs | 268 KB |
-| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 188 KB |
+| Node.js 22, WebAssembly | 12.3 µs | 13.1 µs | 193 KB |
 | LiquidJS 10.31, Bun | 50.8 µs | 35.6 µs | |
 | LiquidJS 10.31, Node.js | 68.6 µs | 36.0 µs | |
 

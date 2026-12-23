@@ -25,6 +25,9 @@ export function native() {
       this.#handle = engine.parse(source);
       this.#partials = Partials.handle(partials);
     }
+    variables() {
+      return engine.variables(this.#handle);
+    }
     render(data, { strict = false, now = Date.now(), utcOffset = 0, limits } = {}) {
       const all = limits && bounds(limits);
       return engine.render(this.#handle, this.#partials, Object(data ?? {}), strict, now / 1000, utcOffset, all);

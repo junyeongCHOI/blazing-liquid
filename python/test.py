@@ -24,6 +24,11 @@ class Tests(unittest.TestCase):
                 for _ in range(2):  # the first render leaves lookup hints behind
                     self.assertEqual(t.render(c["data"], now=1704067318), c["output"])
 
+    def test_variables(self):
+        for source, names in json.loads((pathlib.Path(__file__).parent.parent / "tests/variables.json").read_text("utf-8")):
+            self.assertEqual(Template(source).variables(), names, source)
+        self.assertRaises(TypeError, Template("").variables, 1)
+
     def test_python_values(self):
         class Money:
             def __liquid__(self):

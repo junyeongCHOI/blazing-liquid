@@ -62,6 +62,9 @@ fn parsing_takes_linear_time() {
     parse("variables", (0..100_000).map(|i| format!("{{{{v{i}}}}}")).collect()).unwrap();
     let _ = parse("a long name", format!("{{{{ {} }}}}", "가".repeat(400_000)));
     let _ = parse("a long assignment", format!("{{% assign {}“ = 1 %}}", "가=".repeat(100_000)));
+    let assigned = (0..100_000).map(|i| format!("{{% assign v{i} = v{} %}}", i + 1)).collect::<String>();
+    let assigned = Template::parse(&assigned).unwrap();
+    assert_eq!(quick("variables of many assignments", || assigned.variables().len()), 100_000);
     let args: String = (0..50_000).map(|i| format!(", k{i}: 1")).collect();
     let _ = parse("named arguments", format!("{{{{ a | default: 1{args} }}}}"));
     let _ = parse("attributes", format!("{{% render 'p'{args} %}}"));

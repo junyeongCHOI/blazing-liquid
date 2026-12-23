@@ -79,6 +79,18 @@ func TestSharedCases(t *testing.T) {
 	}
 }
 
+func TestVariables(t *testing.T) {
+	var cases [][2]any
+	load(t, "../tests/variables.json", &cases)
+	for _, c := range cases {
+		tpl, err := Parse(c[0].(string), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, fmt.Sprint(tpl.Variables()), fmt.Sprint(c[1]))
+	}
+}
+
 // integers undoes encoding/json's conversion of all numbers to float64.
 func integers(v any) any {
 	switch v := v.(type) {

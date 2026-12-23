@@ -18,6 +18,12 @@ class Partials:
 class Template:
     """Raises `LiquidError` if `source` is invalid."""
     def __new__(cls, source: str, partials: Partials | None = None) -> Template: ...
+    def variables(self) -> list[str]:
+        """The variables that the template may read from its data, each once, in order of appearance.
+
+        Those it always sets before it reads them are left out, and partials are not looked into.
+        `self` stands for any variable, as in `{{ self[name] }}`.
+        """
     def render(
         self,
         data: dict[str, Any] | None = None,

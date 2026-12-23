@@ -255,6 +255,22 @@ export function create(module, view = portable) {
       });
       free.register(this, ["bl_template_drop", this.#handle]);
     }
+    variables() {
+      return enter(() => {
+        wasm.bl_variables(context, this.#handle);
+        refresh();
+        const names = [];
+        const view = new DataView(bytes.buffer);
+        let at = words[context >> 2];
+        const end = at + words[(context >> 2) + 1];
+        while (at < end) {
+          const from = at + 4;
+          at = from + view.getUint32(at, true);
+          names.push(text.read(from, at));
+        }
+        return names;
+      });
+    }
     render(data = {}, { strict = false, now = Date.now(), utcOffset = 0, limits } = {}) {
       return enter(() => {
         objects = [Object(data ?? {})];

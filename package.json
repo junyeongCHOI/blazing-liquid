@@ -1,0 +1,30 @@
+{
+  "name": "blazing-liquid",
+  "version": "1.0.4",
+  "description": "Fast Liquid template engine written in Rust, for Node.js, Bun, browsers, Python, Go and Rust",
+  "keywords": ["liquid", "liquidjs", "shopify", "template", "template-engine", "templating", "rust", "wasm", "napi", "bun"],
+  "homepage": "https://github.com/junyeongCHOI/blazing-liquid#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/junyeongCHOI/blazing-liquid.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "types": "./js/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./js/index.d.ts",
+      "node": "./js/node.js",
+      "bun": "./js/node.js",
+      "default": "./js/browser.js"
+    },
+    "./wasm": {
+      "types": "./js/index.d.ts",
+      "node": "./js/wasm.js",
+      "bun": "./js/wasm.js",
+      "default": "./js/browser.js"
+    }
+  },
+  "files": ["js/*.js", "!js/test.js", "js/*.d.ts", "js/liquid.wasm", "js/native"],
+  "scripts": { "test": "node --test js/test.js" }
+}

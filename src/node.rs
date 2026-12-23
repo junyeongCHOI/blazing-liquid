@@ -455,6 +455,18 @@ unsafe extern "C" fn partials(e: Env, i: Info) -> Js {
         external(e, all)
     }
 }
+/// `variables(template)`
+unsafe extern "C" fn variables(e: Env, i: Info) -> Js {
+    unsafe {
+        let (_, [template]) = arguments(e, i);
+        let Some(template) = get(null_mut(), |p| napi_get_value_external(e, template, p)) else { return null_mut() };
+        let list = get(null_mut(), |v| napi_create_array(e, v)).unwrap_or(null_mut());
+        for (i, name) in (*(template as *const Template)).variables().into_iter().enumerate() {
+            napi_set_element(e, list, i as u32, string(e, name.as_bytes()));
+        }
+        list
+    }
+}
 /// `render(template, partials, data, strict, now, utcOffset, limits)`, with the limits as an array.
 unsafe extern "C" fn render(e: Env, i: Info) -> Js {
     unsafe {
@@ -562,7 +574,9 @@ unsafe extern "C" fn init(e: Env, i: Info) -> Js {
             drop(unsafe { Box::from_raw(p as *mut State) });
         }
         napi_set_instance_data(e, state.cast(), free, null_mut());
-        for (name, f) in [(c"parse", parse as Function), (c"partials", partials), (c"render", render)] {
+        let all =
+            [(c"parse", parse as Function), (c"partials", partials), (c"variables", variables), (c"render", render)];
+        for (name, f) in all {
             let f = get(null_mut(), |v| napi_create_function(e, null(), 0, f, state.cast(), v));
             napi_set_named_property(e, exports, name.as_ptr(), f.unwrap_or(null_mut()));
         }
